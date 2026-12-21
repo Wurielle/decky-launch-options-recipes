@@ -1,7 +1,8 @@
 """Fail-closed local OptiScaler placement discovery; stdlib, no writes/network.
 
 Paths are matched case-insensitively within the caller-selected installation.
-Symlinks/case collisions anywhere in its tree cause refusal. The selected root
+Discovery never follows descendant symlinks. Candidate paths must be unambiguous
+and link-free; unrelated entries do not prevent discovery. The selected root
 itself may pass through Steam library symlinks and is resolved once per call.
 This is discovery over a stable tree, not an atomic filesystem-write guard.
 """
@@ -101,7 +102,7 @@ class DiscoveryError(ValueError):
 
 def _root(root: Path) -> Path:
     # Steam's library parents may themselves be symlinks; inside this boundary,
-    # links are forbidden. Never resolve a descendant before validating it.
+    # candidate paths must not traverse links. Never resolve a descendant first.
     try:
         root = Path(root).resolve(strict=True)
         if not root.is_dir():
@@ -147,23 +148,24 @@ def safe_path(root: Path, relative: str, *, allow_missing: bool = True) -> Path:
 
 
 def _files(root: Path) -> list[Path]:
-    """Walk only root, refusing links/collisions rather than following aliases."""
+    """Collect only discovery candidates, never following descendant symlinks."""
     pending, files = [root], []
     try:
         while pending:
             folder = pending.pop()
-            names = set()
             for path in folder.iterdir():
-                name = path.name.casefold()
-                if name in names:
-                    raise DiscoveryError(f"Case-colliding path: {path}")
-                names.add(name)
-                if path.is_symlink():
-                    raise DiscoveryError(f"Symlink inside game root: {path}")
-                if path.is_dir():
+                candidate = path.name.casefold() == "optiscaler.ini" or path.suffix.casefold() == ".exe"
+                if candidate and (path.is_symlink() or path.is_file()):
+                    # Validate every component, including case-colliding ancestors,
+                    # before reading any candidate. Unrelated assets need not be
+                    # Windows-addressable; managed destinations are checked in
+                    # the installer separately.
+                    checked = _safe(root, path.relative_to(root).as_posix(), allow_missing=False)
+                    if checked != path:
+                        raise DiscoveryError(f"Unsafe candidate path: {path}")
+                    files.append(checked)
+                elif not path.is_symlink() and path.is_dir():
                     pending.append(path)
-                elif path.is_file():
-                    files.append(path)
         return files
     except OSError as error:
         raise DiscoveryError(f"Cannot scan game root: {root}") from error
