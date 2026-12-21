@@ -70,6 +70,59 @@ class InstallationTests(unittest.TestCase):
             self.assertEqual(self.installer.main(['uninstall', str(game)]), 0)
         self.assertEqual({p: p.read_bytes() for p in game.rglob('*') if p.is_file()}, original)
 
+    def test_fresh_install_ignores_unrelated_shader_links_and_texture_collisions(self):
+        from test_discovery import synthetic_pe
+        executable = self.target / "Game.exe"
+        executable.write_bytes(synthetic_pe())
+        shaders = self.game / "reshade-shaders/Textures"
+        shaders.mkdir(parents=True)
+        external = self.directory / "shader manager"
+        external.mkdir()
+        texture = external / "dh_bluenoise.png"
+        texture.write_bytes(b"external shader")
+        link = shaders / texture.name
+        link.symlink_to(texture)
+        textures = self.game / "asset/dx11/image"
+        textures.mkdir(parents=True)
+        upper, lower = textures / "m0rock00.DDS", textures / "m0rock00.dds"
+        upper.write_bytes(b"original texture")
+        lower.write_bytes(b"modified texture")
+        core = self.directory / "core"
+        (core / "OptiScaler").mkdir(parents=True)
+        (core / "OptiScaler.dll").write_bytes(b"synthetic injector")
+        (core / "OptiScaler.ini").write_bytes(b"[Plugins]\nLoadAsiPlugins=false\n[Libraries]\nOptiDllPath=auto\n")
+        (core / "OptiScaler/support.dll").write_bytes(b"synthetic support")
+        acquisition = types.SimpleNamespace(resolve_asset=lambda *a, **kw: {"tag": "fixture"})
+        with patch.dict(sys.modules, artifacts=acquisition), patch.object(self.installer, "cached_package", return_value=core), patch.object(self.installer, "optional_components", return_value=({}, {}, {}, [])), patch.dict(os.environ, {"HOME": str(self.directory), "DLOR_OPTISCALER_PROXY": "dxgi"}):
+            support = self.target / "OptiScaler"
+            # The same irregularities at managed destinations must still refuse.
+            support.symlink_to(external, target_is_directory=True)
+            with self.assertRaisesRegex(self.installer.InstallerError, "Symlink inside"):
+                self.installer.main(["install", str(self.game)])
+            self.assertFalse((self.target / "dxgi.dll").exists())
+            self.assertEqual(set(external.iterdir()), {texture})
+            support.unlink()
+            support.mkdir()
+            first, second = support / "support.dll", support / "SUPPORT.DLL"
+            first.write_bytes(b"first")
+            second.write_bytes(b"second")
+            with self.assertRaisesRegex(self.installer.InstallerError, "Ambiguous Windows filename"):
+                self.installer.main(["install", str(self.game)])
+            self.assertFalse((self.target / "dxgi.dll").exists())
+            self.assertEqual((first.read_bytes(), second.read_bytes()), (b"first", b"second"))
+            first.unlink()
+            second.unlink()
+            support.rmdir()
+            self.assertEqual(self.installer.main(["install", str(self.game)]), 0)
+            self.assertTrue((self.target / "dxgi.dll").is_file())
+            self.assertTrue((support / "support.dll").is_file())
+            self.assertEqual(self.installer.main(["uninstall", str(self.game)]), 0)
+        self.assertEqual([p for p in self.target.rglob("*") if p.is_file()], [executable])
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.readlink(), texture)
+        self.assertEqual(texture.read_bytes(), b"external shader")
+        self.assertEqual((upper.read_bytes(), lower.read_bytes()), (b"original texture", b"modified texture"))
+
     def test_optional_components_use_versioned_official_pins_without_metadata(self):
         import artifacts
         manifest = json.loads((HERE / "scripts/downloads.json").read_bytes())
