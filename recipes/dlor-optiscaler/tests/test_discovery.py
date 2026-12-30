@@ -79,27 +79,73 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(discovery.discover_ini(self.root), ini)
         self.assertEqual(discovery.discover_game_directory(self.root, [str(launcher)]), ini.parent)
 
-    def test_ini_scan_rejects_case_colliding_ancestors_and_internal_links(self):
-        for kind in ("collision", "directory-link", "file-link"):
-            with self.subTest(kind=kind):
-                root = self.root / kind
-                root.mkdir()
-                if kind == "collision":
-                    (root / "Render").mkdir()
-                    (root / "render").mkdir()
-                    (root / "Render/OptiScaler.ini").touch()
-                elif kind == "directory-link":
-                    outside = Path(self.temp.name) / "outside"
-                    outside.mkdir()
-                    (outside / "OptiScaler.ini").touch()
-                    (root / "link").symlink_to(outside, target_is_directory=True)
-                else:
-                    (root / "actual.ini").touch()
-                    (root / "OptiScaler.ini").symlink_to(root / "actual.ini")
-                with self.assertRaises(ValueError):
-                    discovery.discover_ini(root)
-                with self.assertRaises(ValueError):
+    def test_scan_rejects_case_colliding_candidate_paths(self):
+        for paths in (("Render/OptiScaler.ini", "render/texture.dds"),
+                      ("OptiScaler.ini", "OPTISCALER.INI"),
+                      ("Render/Game.exe", "render/texture.dds"),
+                      ("Game.exe", "GAME.EXE")):
+            with self.subTest(paths=paths), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                for name in paths:
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(synthetic_pe())
+                with self.assertRaisesRegex(discovery.DiscoveryError, "Case-colliding path"):
                     discovery.discover_game_directory(root, [])
+                if paths[0].endswith(".ini"):
+                    with self.assertRaisesRegex(discovery.DiscoveryError, "Case-colliding path"):
+                        discovery.discover_ini(root)
+
+    def test_scan_refuses_linked_candidates_including_dangling_links(self):
+        for name in ("OptiScaler.ini", "Game.exe"):
+            with self.subTest(name=name):
+                link = self.root / name
+                link.symlink_to(self.root / "missing")
+                with self.assertRaisesRegex(discovery.DiscoveryError, "Symlink inside game root"):
+                    discovery.discover_game_directory(self.root, [])
+                link.unlink()
+                link.symlink_to(self.file("original", synthetic_pe()))
+                with self.assertRaisesRegex(discovery.DiscoveryError, "Symlink inside game root"):
+                    discovery.discover_game_directory(self.root, [])
+                link.unlink()
+
+    def test_unrelated_shader_links_are_ignored_without_following_directories(self):
+        game = self.file("Game.exe", synthetic_pe())
+        outside = Path(self.temp.name) / "shader manager"
+        outside.mkdir()
+        texture = outside / "dh_bluenoise.png"
+        texture.write_bytes(b"shader texture")
+        (outside / "OptiScaler.ini").touch()
+        (outside / "Other.exe").write_bytes(synthetic_pe())
+        shaders = self.root / "reshade-shaders/Textures"
+        shaders.mkdir(parents=True)
+        (shaders / texture.name).symlink_to(texture)
+        (shaders / "dangling.png").symlink_to(outside / "missing.png")
+        (shaders / "linked-directory").symlink_to(outside, target_is_directory=True)
+        (shaders / "loop").symlink_to(self.root, target_is_directory=True)
+        self.assertIsNone(discovery.discover_ini(self.root))
+        self.assertEqual(discovery.discover_game_directory(self.root, []), game.parent)
+        for kwargs, argv in (({"executable": "reshade-shaders/Textures/linked-directory/Other.exe"}, []),
+                             ({}, ["reshade-shaders/Textures/linked-directory/Other.exe"])):
+            with self.assertRaisesRegex(discovery.DiscoveryError, "Symlink inside game root"):
+                discovery.discover_game_directory(self.root, argv, **kwargs)
+        ini = self.file("Render/OptiScaler.ini")
+        self.assertEqual(discovery.discover_ini(self.root), ini)
+        self.assertEqual(discovery.discover_game_directory(self.root, []), ini.parent)
+
+    def test_unrelated_case_colliding_textures_are_ignored(self):
+        game = self.file("Game.exe", synthetic_pe())
+        upper = self.file("asset/dx11/image/m0rock00.DDS", b"original texture")
+        lower = self.file("asset/dx11/image/m0rock00.dds", b"modified texture")
+        self.assertIsNone(discovery.discover_ini(self.root))
+        self.assertEqual(discovery.discover_game_directory(self.root, []), game.parent)
+        self.file("Other/assets/texture.dds")
+        self.file("other/assets/texture.dds")
+        ini = self.file("Render/OptiScaler.ini")
+        self.assertEqual(discovery.discover_ini(self.root), ini)
+        self.assertEqual(discovery.discover_game_directory(self.root, []), ini.parent)
+        self.assertEqual(upper.read_bytes(), b"original texture")
+        self.assertEqual(lower.read_bytes(), b"modified texture")
 
     def test_fresh_generic_install_uses_amd64_graphics_import_evidence(self):
         game = self.file("arbitrary/deeply nested/Grüße 空間/Actual.EXE", synthetic_pe(("KERNEL32.dll", "D3D11.DLL")))
