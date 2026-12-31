@@ -43,6 +43,7 @@ const optimizedProfiles = [
 const recipe = {
     id: 'dlor-optiscaler',
     name: group,
+    environments: ['windows', 'linux', 'decky'],
     environmentVariableMerges: [wineDllOverridesMerge],
     launchOptions: [
         // Reuse the old toggle ID for None so re-import clears its OFF uninstaller.

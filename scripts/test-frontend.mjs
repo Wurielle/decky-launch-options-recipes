@@ -26,6 +26,30 @@ function loadSource(path, globals = {}, modules = {}) {
 const {createRecipesStore, defaultRecipesSource, recipesStorageKey} = loadSource('recipes-store.ts')
 const customSource = 'https://raw.githubusercontent.com/example/recipes/refs/heads/feature/test/recipes.json'
 
+function fetchDeckyRecipes(catalog) {
+    const {useGetRecipesQuery} = loadSource('query.ts', {
+        fetch: async () => ({json: async () => catalog}),
+    }, {
+        '@tanstack/react-query': {QueryClient: class {}, useQuery: ({queryFn}) => queryFn()},
+        '../recipes/shared/environments': loadSource('../recipes/shared/environments.ts'),
+    })
+    return useGetRecipesQuery(customSource)
+}
+
+test('Decky lists legacy and explicit Decky recipes without modifying the source', async () => {
+    const legacy = {name: 'Legacy', launchOptions: [{id: 'legacy'}]}
+    const decky = {name: 'Plugin', launchOptions: [], environments: ['decky']}
+    const shared = {name: 'Shared', launchOptions: [], environments: ['future-host', 'decky']}
+    const hidden = [[], ['windows', 'linux'], ['future-host'], 'decky', null, ['decky', false],
+        ['decky', ''], ['decky', ' linux'], ['Decky'], ['decky', 'bad id']]
+        .map(environments => ({name: 'Hidden', launchOptions: [], environments}))
+    const catalog = [legacy, null, ...hidden, decky, shared]
+    const original = structuredClone(catalog)
+    assert.deepEqual(await fetchDeckyRecipes(catalog), [legacy, decky, shared])
+    assert.deepEqual(await fetchDeckyRecipes(hidden), [])
+    assert.deepEqual(catalog, original)
+})
+
 function storage(initial) {
     const values = new Map(initial === undefined ? [] : [[recipesStorageKey, initial]])
     return {

@@ -20,6 +20,7 @@ export interface EnvironmentVariableMerge {
 export interface Recipe {
     id: string;
     name: string;
+    environments?: string[];
     launchOptions: LaunchOption[];
     environmentVariableMerges?: EnvironmentVariableMerge[];
 }

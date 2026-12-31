@@ -63,48 +63,22 @@ pnpm recipes:build
 Run `pnpm test:store` for isolated generator checks, including fork metadata,
 legacy recipe compatibility, branch handling, and reproducible output.
 
-Here's what the generated recipes look like:
+## Supported recipe environments
+
+Add an optional `environments` array alongside each recipe's `id`, `name` and
+`launchOptions`. This example lists all three current hosts.
 
 ```json
 [
   {
-    "id": "optiscaler",
-    "name": "OptiScaler",
+    "id": "example-tool",
+    "name": "Example Tool",
+    "environments": ["windows", "linux", "decky"],
     "launchOptions": [
       {
-        "id": "optiscaler",
-        "group": "OptiScaler",
-        "name": "OptiScaler",
-        "on": "~/fgmod/fgmod %command%",
-        "off": "~/fgmod/fgmod-uninstaller.sh %command%",
-        "enableGlobally": false
-      },
-      {
-        "id": "optiscaler-dx11-upscaler",
-        "group": "OptiScaler",
-        "name": "OptiScaler Dx11 FSR4",
-        "on": "OptiScaler_Upscalers_Dx11Upscaler=fsr31_12",
-        "off": "",
-        "enableGlobally": true
-      },
-      {
-        "id": "optiscaler-dx12-upscaler",
-        "group": "OptiScaler",
-        "name": "OptiScaler Dx12 FSR4",
-        "on": "OptiScaler_Upscalers_Dx12Upscaler=fsr31",
-        "off": "",
-        "enableGlobally": true
-      }
-    ]
-  },
-  {
-    "id": "lossless-scaling",
-    "name": "Lossless Scaling",
-    "launchOptions": [
-      {
-        "id": "lossless-scaling",
-        "name": "Lossless Scaling",
-        "on": "~/lsfg %command%",
+        "id": "example-tool-overlay",
+        "name": "Show overlay",
+        "on": "EXAMPLE_OVERLAY=1",
         "off": "",
         "enableGlobally": false
       }
@@ -113,7 +87,24 @@ Here's what the generated recipes look like:
 ]
 ```
 
-Where the collection is an array of recipes containing an array of launch options.
+| Host ID | Where the recipe appears |
+| --- | --- |
+| `windows` | Windows desktop |
+| `linux` | Linux desktop |
+| `decky` | Decky plugin on SteamOS |
+
+List each supported host explicitly. For example, use `["linux", "decky"]`
+for both Linux desktop and Decky. The hosts match independently, even on the
+same device. Omit the field for legacy compatibility on every host. An empty
+array hides the recipe everywhere. Filtering the catalog leaves saved launch
+options and local profiles intact.
+
+Use lowercase letters and digits with optional single hyphens between words.
+Clients match IDs exactly and ignore unknown valid IDs, so a future host can
+appear alongside a supported one. A malformed field such as `"decky"` or
+`["decky", null]` excludes only that recipe when reading a catalog. The build
+reports invalid declarations in source before replacing the generated files.
+Keep the full array in `recipes.json` so all hosts can use the same catalog.
 
 I reserve the right to update the recipes at any time for my own testing. I recommend cloning this repo or adding the
 example above to a gist and point the recipes source to it inside the plugin.

@@ -41,6 +41,7 @@ const launchOptions: LaunchOption[] = actionValues.map((action): LaunchOption =>
 const recipe = {
     id: 'reframework',
     name: reframeworkGroup,
+    environments: ['windows', 'linux', 'decky'],
     launchOptions,
     environmentVariableMerges: [wineDllOverridesMerge],
 } satisfies Recipe

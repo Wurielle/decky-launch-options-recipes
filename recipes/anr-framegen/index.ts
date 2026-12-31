@@ -30,6 +30,7 @@ const launchOptions: LaunchOption[] = actionValues.map((action): LaunchOption =>
 const recipe = {
     id: 'anr-framegen',
     name: 'OptiScaler FrameGen ANR',
+    environments: ['windows', 'linux', 'decky'],
     launchOptions,
 } satisfies Recipe
 

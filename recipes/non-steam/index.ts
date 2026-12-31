@@ -85,6 +85,7 @@ const sizeOptions: LaunchOption[] = [
 const recipe = {
     id: 'non-steam',
     name: 'Non-Steam',
+    environments: ['linux', 'decky'],
     launchOptions: [...scalingOptions, ...sizeOptions],
 } satisfies Recipe
 
