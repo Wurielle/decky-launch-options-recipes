@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -26,16 +27,18 @@ class ArtifactsTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'nt', 'Windows subprocess pipes')
     def test_windows_tool_pipe_bounds(self):
         command = [sys.executable, '-IB', '-c']
+        deadline = time.monotonic() + 10
         output = io.BytesIO()
-        count = artifacts._run_tool([*command, "import sys; sys.stdout.buffer.write(b'x' * 100000)"],
-                                    limit=100000, output=output)
+        count = artifacts._windows_tool([*command, "import sys; sys.stdout.buffer.write(b'x' * 100000)"],
+                                        limit=100000, output=output, deadline=deadline)
         self.assertEqual(count, 100000)
         self.assertEqual(output.getvalue(), b'x' * count)
         for stream in ('stdout', 'stderr'):
             with self.subTest(stream=stream), self.assertRaisesRegex(artifacts.ArtifactError, 'size limit'):
-                artifacts._run_tool([*command, f"import sys; sys.{stream}.buffer.write(b'x' * 100000)"], limit=1)
+                artifacts._windows_tool([*command, f"import sys; sys.{stream}.buffer.write(b'x' * 100000)"],
+                                        limit=1, output=None, deadline=deadline)
         with self.assertRaisesRegex(artifacts.ArtifactError, 'time limit'):
-            artifacts._run_tool([*command, 'import time; time.sleep(10)'], limit=1, deadline=0.01)
+            artifacts._windows_tool([*command, 'import time; time.sleep(10)'], limit=1, output=None, deadline=0.01)
 
     @unittest.skipUnless(os.name == 'nt', 'Windows 7-Zip listing')
     def test_windows_archive_paths_are_validated_before_extraction(self):
@@ -75,7 +78,7 @@ class ArtifactsTests(unittest.TestCase):
     def test_all_binary_manifest_selections_require_no_metadata(self):
         import re
         manifest = json.loads((Path(__file__).resolve().parents[1] / 'scripts/downloads.json').read_bytes())
-        self.assertEqual(len(manifest['downloads']), 16)
+        self.assertEqual(len(manifest['downloads']), 17)
         with patch.object(artifacts, 'DOWNLOADS', manifest['downloads']), patch.object(artifacts, '_open', side_effect=AssertionError('pinned dependency queried mutable metadata')):
             for pin in manifest['downloads'].values():
                 selected = artifacts.resolve_asset(pin['repository'], pin['channel'], re.escape(pin['name']), self.root)
@@ -395,6 +398,7 @@ class ArtifactsTests(unittest.TestCase):
         self.assertFalse(list(self.root.glob('.extract-*')))
         self.assertFalse((self.root / 'escaped').exists())
 
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux console bootstrap')
     def test_7zip_bootstrap_uses_official_verified_tar_without_global_install(self):
         import tarfile
         archive = self.root / 'tool.tar.xz'
@@ -415,6 +419,7 @@ class ArtifactsTests(unittest.TestCase):
             download.assert_called_once_with(asset, self.root / 'tools')
             self.assertFalse(tool.exists(), 'no unverified extracted-tool reuse')
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX links; Windows BCJ2 has a separate verified fixture')
     def test_real_7zip_bcj2_extraction_and_symlink_rejection(self):
         import os
         import shutil
@@ -491,6 +496,7 @@ class ArtifactsTests(unittest.TestCase):
         for method in ('http_error_301', 'http_error_303', 'http_error_307', 'http_error_308'):
             self.assertIs(getattr(type(handler), method), type(handler).http_error_302)
 
+    @unittest.skipIf(os.name == 'nt', 'Windows filenames cannot contain wildcards')
     def test_real_7zip_treats_at_sign_and_wildcard_names_as_literal_members(self):
         import os
         import shutil

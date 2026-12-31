@@ -36,11 +36,23 @@ Every dropdown's **None** entry leaves explicit user environment policy untouche
 
 ## Downloads and integrity
 
-On Windows, install a compatible 7-Zip console in the standard Program Files
-location or put `7z.exe` or `7zz.exe` on PATH. The automatic console download
-is Linux-only.
+**Windows requires no 7-Zip installation.** When a 7z archive needs extraction,
+the helper checks Program Files and absolute PATH entries for the pinned
+standalone console or a known x64 `7z.exe` and `7z.dll` pair (25.01 or 26.07).
+It skips the working directory and game tree. Other versions, incomplete pairs
+and checksum mismatches trigger the portable fallback.
 
-The checked-in [`scripts/downloads.json`](scripts/downloads.json) pins the exact URLs, SHA256, sizes, repositories, tags and names of all **16 external payload downloads**: official nightly core, mandatory official stable OptiPatcher, four DLLs across the three legacy compatibility profiles, conditional official Linux x64/arm64/x86 7zip consoles, the official SDK DX12 upscaler and full license, four optimized GPU-family archives, and the optimized project's GPL license. Only the selected source is acquired, not every alternative. Ordinary installation does not query mutable release metadata. Release-asset pins were checked against GitHub metadata and complete downloaded bytes; SDK/legal source-file pins use full-commit URLs and complete-byte hashes, not release-asset signatures. Missing, unsupported, or mismatched digests abort preparation before game files are changed. Each raw payload, archive and cached extracted package is verified before use. The private per-game journal records source/profile identity and exact descriptor provenance; selected archive members additionally record their paths and SHA256 values.
+The fallback uses the [official 26.07 release](https://github.com/ip7z/7zip/releases/tag/26.07)
+of `7zr.exe` (x86, 601600 bytes). The manifest fixes its SHA-256 and size.
+Install and both nightly paths share the verified copy under
+`~/.dlor/cache/dlor-optiscaler/artifacts/7zip-windows/`. A warm console cache
+works offline. Nightly core metadata still requires a fresh response.
+Missing or corrupt console bytes require a verified download before extraction
+can proceed. Each extraction uses a fresh directory containing only verified
+files. Each listing and member read rechecks those files under a read lock.
+The helper leaves PATH and the system installation unchanged.
+
+The checked-in [`scripts/downloads.json`](scripts/downloads.json) pins the exact URLs, SHA256, sizes, repositories, tags and names of all **17 external payload downloads**. These include the official nightly core, mandatory official stable OptiPatcher, four DLLs across the three legacy compatibility profiles, conditional Linux and Windows consoles, the official SDK DX12 upscaler and full license, four optimized GPU-family archives, and the optimized project's GPL license. Only the selected source is acquired. Ordinary installation does not query mutable release metadata. Release-asset pins were checked against GitHub metadata and complete downloaded bytes. SDK and legal source-file pins use full-commit URLs and complete-byte hashes. Missing, unsupported, or mismatched digests abort preparation before game files are changed. Each raw payload, archive and cached extracted package is verified before use. The private per-game journal records source/profile identity and exact descriptor provenance. Selected archive members additionally record their paths and SHA256 values.
 
 The SDK's full license and optimized GPL license, archive `NOTICE.md`, and selected Lossy `WARNING.txt` are installed under the effective supporting-library directory's `licenses/fsr-profile/`, through the same ownership transaction as the DLL. Returning to bundled restores the core upscaler and removes unchanged obsolete source files/notices; user edits are preserved. Optimized binaries are third-party modifications with AMD's signature removed, not AMD-endorsed builds. Their upstream source/license notices are retained; no legal audit or complete reproducibility claim is made, and upstream reports some current Lossy build tools are not yet published. No payload is rehosted in this repository.
 
@@ -110,6 +122,13 @@ Update exact asset descriptors in `scripts/downloads.json` after checking the in
 After editing pins or runtime modules, regenerate the JSON hashes with `python3 -I -B recipes/dlor-optiscaler/scripts/update-source-hashes.py` and commit the updated bundle. Then rerun that generator with `--source-revision <full-bundle-commit>` and, for a forked bundle, `--source-repository owner/repository`; commit the resulting entrypoints and publish the catalog normally. The generator stores the bundle pin in `actions/source.json` for later runs without flags. Action or index changes can keep the previous immutable bundle, provided its JSON and runtime bytes still match. No source context is added to the action commands. The generator does not touch shared runner/schema or `recipes.json`. Re-import saved options after publication.
 
 ## Validation boundary
+
+Run `python.exe -IB -m unittest discover -s recipes/dlor-optiscaler/tests -p test_windows_7zip.py -v`
+for offline console checks. Set `DLOR_TEST_7ZR` to a local copy of the exact
+manifest-pinned executable to include the BCJ2 integration test. It checks
+the bytes before running a private copy and exercises managed preparation
+and legacy nightly extraction with synthetic files and simulated HTTP responses.
+No game or extracted payload runs.
 
 The pinned official `nightly-20261025` archive (`OptiScaler_v10.0.0-pre1_20261025.7z`) matched GitHub SHA256 `6bb2e9cd6ac0204c76c974df1c202afb1fc7a765844a9ccf608103557aa595fe`. A disposable nested game tree exercised its real 18-file payload through bundled → SDK → all eight optimized GPU/variant choices → bundled → Uninstall, using the physical installer transaction and previously verified cached payloads. Installed upscaler hashes matched the selected SDK/archive member, unrelated INI bytes remained intact, obsolete notices were removed, and Uninstall left no game files. No DLL or setup program was executed; this direct-installer check is separate from published-source runner verification.
 

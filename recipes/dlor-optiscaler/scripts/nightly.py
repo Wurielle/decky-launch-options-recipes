@@ -140,7 +140,9 @@ def legacy_upgrade(root):
                     Path(temporary).unlink(missing_ok=True)
             with tempfile.TemporaryDirectory(prefix='.files-', dir=directory) as temporary:
                 staging = Path(temporary) / 'files'
-                artifacts.extract_archive(archive, staging, cache=cache / 'tools')
+                # Use the same private Windows console cache as managed installs.
+                tools = home / '.dlor/cache/dlor-optiscaler/artifacts' if os.name == 'nt' else cache / 'tools'
+                artifacts.extract_archive(archive, staging, cache=tools)
                 if not (staging / 'OptiScaler.dll').is_file():
                     raise InstallerError('Nightly archive contains no OptiScaler.dll')
                 if files.exists():

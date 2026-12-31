@@ -6,7 +6,7 @@ never accepts metadata TTL reuse or offline fallback. The generic resolver
 retains six-hour/seven-day verified offline caching for non-fresh callers. Archives are keyed
 by repository, release tag, name and digest (hashed descriptor), locked per cache,
 and atomically published. ZIP and stdlib-readable tar variants need no tools;
-7z/BCJ2 uses system 7zz/7z or a SHA-verified official Linux console in this cache.
+7z/BCJ2 uses a local console or a SHA-verified official Linux or Windows console.
 
 Use resolve_asset -> download_asset -> extract_archive in a private preparation
 area. Extraction accepts only absent/empty destinations, preserving relative
@@ -15,7 +15,7 @@ Validation raises ArtifactError; network, storage and native archive errors may
 also propagate, and callers must abort preparation on *any* such failure.
 """
 import hashlib
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import json
 import os
 from pathlib import Path
@@ -50,6 +50,8 @@ MAX_FILE = 1024 * 1024 * 1024
 TOOL_TIMEOUT = 180
 # Set only by the verified loader, from its authenticated private JSON snapshot.
 DOWNLOADS = None
+# Set by the one-action installer before any Windows tool discovery.
+GAME_ROOT = None
 
 
 def _url(url):
@@ -387,19 +389,97 @@ def _safe_parent(path):
             raise ArtifactError('extraction parent is not a directory')
 
 
+# Official x64 7z.exe -> 7z.dll digests, extracted from the SHA-verified
+# ip7z/7zip release archives. Never trust a DLL just because its EXE matched.
+_WINDOWS_PAIRS = {
+    # 25.01
+    '4cd7d776c686427226a151789d2d61f0b2ed2c392148cc4e69c0238362fafecf':
+        '5bd20fb38499d95c39594f41d4781b6181b3304b7f1f4d06b0182f514e7eaa74',
+    # 26.07
+    'bb01856d2733130c4ab11c24b102963f18c55d8da331cba117e2b46255f6d99f':
+        'aa5c209fe2eb088dc13532fa81b0c8e5d3837343a67688c9e5ff00b640e130d2',
+}
+
+
+def _windows_pin():
+    if DOWNLOADS is None:
+        raise ArtifactError('Windows 7-Zip requires the authenticated download manifest')
+    tag = '26.07'
+    asset = resolve_asset('ip7z/7zip', 'tag:' + tag, r'7zr\.exe', None)
+    if asset['tag'] != tag or asset['url'] != f'https://github.com/ip7z/7zip/releases/download/{tag}/7zr.exe':
+        raise ArtifactError('unexpected Windows 7-Zip release')
+    return asset
+
+
+def _windows_files(tool, asset):
+    """Return only authenticated bytes for an isolated console directory."""
+    def read(path):
+        if linked(path) or not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
+            return b''
+        with path.open('rb') as stream:
+            return stream.read(2 * 1024 * 1024 + 1)
+
+    exe = read(tool)
+    digest = hashlib.sha256(exe).hexdigest()
+    if len(exe) == asset['size'] and digest == asset['sha256']:
+        return {'7zr.exe': exe}
+    if tool.name == '7z.exe' and digest in _WINDOWS_PAIRS:
+        dll = read(tool.with_name('7z.dll'))
+        if hashlib.sha256(dll).hexdigest() == _WINDOWS_PAIRS[digest]:
+            return {'7z.exe': exe, '7z.dll': dll}
+    return None
+
+
+def _installed_windows_files(asset):
+    folders = [Path(p) / '7-Zip' for p in (os.getenv('ProgramFiles'), os.getenv('ProgramFiles(x86)')) if p]
+    folders.extend(Path(p) for p in os.get_exec_path() if Path(p).is_absolute())
+    cwd = Path.cwd().resolve()
+    for folder in dict.fromkeys(folders):
+        try:
+            resolved = folder.resolve(strict=True)
+            if resolved == cwd or (GAME_ROOT and resolved.is_relative_to(GAME_ROOT)):
+                continue
+            for name in ('7zz.exe', '7z.exe', '7zr.exe'):
+                files = _windows_files(resolved / name, asset)
+                if files:
+                    return files
+        except OSError:
+            continue
+    return None
+
+
+@contextmanager
+def _windows_sevenzip(cache):
+    asset = _windows_pin()
+    files = _installed_windows_files(asset)
+    if cache is None and not files:
+        raise ArtifactError('Windows 7-Zip needs a private cache for automatic download')
+    directory = Path(cache) / '7zip-windows' if cache is not None else None
+    parent = directory or Path(tempfile.gettempdir())
+    if GAME_ROOT and parent.resolve().is_relative_to(GAME_ROOT):
+        raise ArtifactError('Windows console cache inside game directory')
+    if directory is not None:
+        directory = _private(directory)
+    if not files:
+        cached = download_asset(asset, directory)
+        files = _windows_files(cached, asset)
+        if not files:
+            raise ArtifactError('Windows 7-Zip cache checksum mismatch')
+    # Never run from a shared cache, the game directory or an arbitrary PATH
+    # directory. Copy just the authenticated bytes, without adjacent plugins.
+    with tempfile.TemporaryDirectory(prefix='.7zip-', dir=directory) as temporary:
+        for name, data in files.items():
+            with (Path(temporary) / name).open('xb') as output:
+                output.write(data)
+        yield Path(temporary) / ('7zr.exe' if '7zr.exe' in files else '7z.exe')
+
+
 @contextmanager
 def _sevenzip(cache):
     if os.name == 'nt':
-        # Never execute a tool from the game's working directory.
-        folders = [Path(p) / '7-Zip' for p in (os.getenv('ProgramFiles'), os.getenv('ProgramFiles(x86)')) if p]
-        folders.extend(Path(p) for p in os.get_exec_path() if Path(p).is_absolute())
-        for folder in folders:
-            for name in ('7zz.exe', '7z.exe'):
-                tool = folder / name
-                if tool.is_file() and tool.parent.resolve() != Path.cwd().resolve():
-                    yield tool
-                    return
-        raise ArtifactError('Windows .7z extraction requires 7-Zip in Program Files or on PATH')
+        with _windows_sevenzip(cache) as tool:
+            yield tool
+        return
     system = shutil.which('7zz') or shutil.which('7z')
     if system:
         yield Path(system)
@@ -428,7 +508,7 @@ def _windows_tool(command, limit, output, deadline):
     data = bytearray()
     errors = []
     counts = [0, 0]
-    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    with subprocess.Popen(command, cwd=Path(command[0]).parent, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, env={'SystemRoot': os.environ['SystemRoot']}) as process:
         def drain(pipe, index, maximum):
             try:
@@ -466,11 +546,33 @@ def _windows_tool(command, limit, output, deadline):
         return bytes(data) if output is None else counts[0]
 
 
+@contextmanager
+def _checked_windows_console(tool):
+    # CPython's Windows binding lets us deny write and delete sharing from
+    # the final hash check through process exit, including the companion DLL.
+    import _winapi
+    names = {'7zr.exe'} if tool.name == '7zr.exe' else {'7z.exe', '7z.dll'}
+    if (tool.name not in ('7zr.exe', '7z.exe') or linked(tool.parent)
+            or names != {p.name for p in tool.parent.iterdir()}):
+        raise ArtifactError('unsafe Windows 7-Zip snapshot')
+    with ExitStack() as stack:
+        for name in names:
+            handle = _winapi.CreateFile(str(tool.parent / name), _winapi.GENERIC_READ,
+                                        1, 0, _winapi.OPEN_EXISTING, 0, 0)  # FILE_SHARE_READ
+            stack.callback(_winapi.CloseHandle, handle)
+        files = _windows_files(tool, _windows_pin())
+        if not files or names != set(files):
+            raise ArtifactError('Windows 7-Zip snapshot checksum mismatch')
+        yield
+
+
 def _run_tool(command, *, limit, output=None, deadline=None):
     """Bound stdout, stderr and wall time; never give 7zip filesystem output."""
     deadline = min(deadline or float('inf'), time.monotonic() + TOOL_TIMEOUT)
     if os.name == 'nt':
-        return _windows_tool(command, limit, output, deadline)
+        # A listing and each member read start separate processes.
+        with _checked_windows_console(Path(command[0])):
+            return _windows_tool(command, limit, output, deadline)
     data, errors = bytearray(), bytearray()
     total = 0
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

@@ -924,6 +924,9 @@ def main(argv=None):
     if not args.game:
         raise InstallerError("Steam did not provide a game installation directory")
     root = Path(args.game).resolve(strict=True)
+    if os.name == 'nt':
+        import artifacts
+        artifacts.GAME_ROOT = root
     home = Path.home().resolve(strict=True)
     state_home = home / ".dlor/state/dlor-optiscaler"
     retained_components = None
