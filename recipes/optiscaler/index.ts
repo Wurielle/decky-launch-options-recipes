@@ -546,6 +546,7 @@ export const createOptiScalerOptions = (version: OptiScalerVersion): LaunchOptio
 const recipe = {
     id: 'optiscaler',
     "name": "OptiScaler",
+    environments: ['linux', 'decky'],
     launchOptions: createOptiScalerOptions('0.9'),
 } satisfies Recipe
 

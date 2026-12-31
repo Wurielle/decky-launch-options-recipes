@@ -3,8 +3,11 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -21,6 +24,41 @@ class Response(io.BytesIO):
 
 
 class ArtifactsTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'nt', 'Windows subprocess pipes')
+    def test_windows_tool_pipe_bounds(self):
+        command = [sys.executable, '-IB', '-c']
+        deadline = time.monotonic() + 10
+        output = io.BytesIO()
+        count = artifacts._windows_tool([*command, "import sys; sys.stdout.buffer.write(b'x' * 100000)"],
+                                        limit=100000, output=output, deadline=deadline)
+        self.assertEqual(count, 100000)
+        self.assertEqual(output.getvalue(), b'x' * count)
+        for stream in ('stdout', 'stderr'):
+            with self.subTest(stream=stream), self.assertRaisesRegex(artifacts.ArtifactError, 'size limit'):
+                artifacts._windows_tool([*command, f"import sys; sys.{stream}.buffer.write(b'x' * 100000)"],
+                                        limit=1, output=None, deadline=deadline)
+        with self.assertRaisesRegex(artifacts.ArtifactError, 'time limit'):
+            artifacts._windows_tool([*command, 'import time; time.sleep(10)'], limit=1, output=None, deadline=0.01)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows 7-Zip listing')
+    def test_windows_archive_paths_are_validated_before_extraction(self):
+        from contextlib import nullcontext
+        for name in (b'nested\\file.txt', b'..\\outside.txt'):
+            listing = b'Path = ' + name + b'\r\nSize = 1\r\nAttributes = A\r\nEncrypted = -\r\n\r\n'
+            def run(command, *, limit, deadline, output=None):
+                if command[1] == 'l':
+                    return listing
+                self.assertEqual(command[-1], name.decode())
+                return output.write(b'x')
+            with patch.object(artifacts, '_sevenzip', return_value=nullcontext('7z.exe')), \
+                    patch.object(artifacts, '_run_tool', side_effect=run):
+                if name.startswith(b'..'):
+                    with self.assertRaises(artifacts.ArtifactError):
+                        artifacts._extract_7z('fixture.7z', self.root, None)
+                else:
+                    artifacts._extract_7z('fixture.7z', self.root, None)
+                    self.assertEqual((self.root / 'nested/file.txt').read_bytes(), b'x')
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -37,10 +75,18 @@ class ArtifactsTests(unittest.TestCase):
     def response(self, content):
         return Response(content)
 
+    def directory_link(self, path, target):
+        try:
+            path.symlink_to(target, target_is_directory=True)
+        except OSError as error:
+            if getattr(error, 'winerror', None) == 1314:
+                self.skipTest('Windows symlink privilege unavailable')
+            raise
+
     def test_all_binary_manifest_selections_require_no_metadata(self):
         import re
         manifest = json.loads((Path(__file__).resolve().parents[1] / 'scripts/downloads.json').read_bytes())
-        self.assertEqual(len(manifest['downloads']), 16)
+        self.assertEqual(len(manifest['downloads']), 17)
         with patch.object(artifacts, 'DOWNLOADS', manifest['downloads']), patch.object(artifacts, '_open', side_effect=AssertionError('pinned dependency queried mutable metadata')):
             for pin in manifest['downloads'].values():
                 selected = artifacts.resolve_asset(pin['repository'], pin['channel'], re.escape(pin['name']), self.root)
@@ -104,7 +150,8 @@ class ArtifactsTests(unittest.TestCase):
         with patch.object(artifacts, '_open', return_value=self.response(self.payload)):
             target = artifacts.download_asset(asset, self.root)
         self.assertEqual(target.read_bytes(), self.payload)
-        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        if os.name == 'posix':
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
         with patch.object(artifacts, '_open', side_effect=AssertionError('warm cache must not use network')):
             self.assertEqual(artifacts.download_asset(asset, self.root), target)
 
@@ -275,12 +322,13 @@ class ArtifactsTests(unittest.TestCase):
             for changes in ({'sha256': ''}, {'name': '../escape'}, {'size': -1}, {'url': 'https://evil.example/x'}):
                 with self.subTest(changes=changes), self.assertRaises(artifacts.ArtifactError):
                     artifacts.download_asset(dict(asset, **changes), self.root)
-        elsewhere = self.root / 'elsewhere'
-        elsewhere.mkdir()
-        linked = self.root / 'linked'
-        linked.symlink_to(elsewhere, target_is_directory=True)
-        with self.assertRaises(artifacts.ArtifactError):
-            artifacts.download_asset(asset, linked)
+        with self.subTest(cache='symlink'):
+            elsewhere = self.root / 'elsewhere'
+            elsewhere.mkdir()
+            linked = self.root / 'linked'
+            self.directory_link(linked, elsewhere)
+            with self.assertRaises(artifacts.ArtifactError):
+                artifacts.download_asset(asset, linked)
 
     def test_zip_and_tar_preserve_layout_executable_mode_and_atomic_destination(self):
         import stat
@@ -295,7 +343,8 @@ class ArtifactsTests(unittest.TestCase):
         destination = self.root / 'unzipped'
         artifacts.extract_archive(archive, destination)
         self.assertEqual((destination / 'OptiScaler/Support/helper').read_bytes(), b'tool')
-        self.assertTrue((destination / 'OptiScaler/Support/helper').stat().st_mode & 0o100)
+        if os.name == 'posix':
+            self.assertTrue((destination / 'OptiScaler/Support/helper').stat().st_mode & 0o100)
         with self.assertRaises(artifacts.ArtifactError):
             artifacts.extract_archive(archive, destination)
         self.assertEqual((destination / 'OptiScaler/OptiScaler.ini').read_bytes(), b'[config]')
@@ -322,7 +371,10 @@ class ArtifactsTests(unittest.TestCase):
             with zipfile.ZipFile(archive, 'w') as z:
                 z.writestr('safe-first', b'safe')
                 for name in names:
-                    z.writestr(name, b'attack')
+                    # ZipInfo's constructor normalizes backslashes on Windows.
+                    member = zipfile.ZipInfo()
+                    member.filename = name
+                    z.writestr(member, b'attack')
             destination = self.root / f'out-{index}'
             with self.subTest(names=names), self.assertRaises(artifacts.ArtifactError):
                 artifacts.extract_archive(archive, destination)
@@ -353,13 +405,15 @@ class ArtifactsTests(unittest.TestCase):
                 artifacts.extract_archive(archive, self.root / 'limits')
         outside = self.root / 'outside'
         outside.mkdir()
-        (self.root / 'link').symlink_to(outside, target_is_directory=True)
-        with self.assertRaises(artifacts.ArtifactError):
-            artifacts.extract_archive(archive, self.root / 'link/out')
+        with self.subTest(destination='symlink'):
+            self.directory_link(self.root / 'link', outside)
+            with self.assertRaises(artifacts.ArtifactError):
+                artifacts.extract_archive(archive, self.root / 'link/out')
         self.assertEqual(list(outside.iterdir()), [])
         self.assertFalse(list(self.root.glob('.extract-*')))
         self.assertFalse((self.root / 'escaped').exists())
 
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux console bootstrap')
     def test_7zip_bootstrap_uses_official_verified_tar_without_global_install(self):
         import tarfile
         archive = self.root / 'tool.tar.xz'
@@ -380,6 +434,7 @@ class ArtifactsTests(unittest.TestCase):
             download.assert_called_once_with(asset, self.root / 'tools')
             self.assertFalse(tool.exists(), 'no unverified extracted-tool reuse')
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX links; Windows BCJ2 has a separate verified fixture')
     def test_real_7zip_bcj2_extraction_and_symlink_rejection(self):
         import os
         import shutil
@@ -456,6 +511,7 @@ class ArtifactsTests(unittest.TestCase):
         for method in ('http_error_301', 'http_error_303', 'http_error_307', 'http_error_308'):
             self.assertIs(getattr(type(handler), method), type(handler).http_error_302)
 
+    @unittest.skipIf(os.name == 'nt', 'Windows filenames cannot contain wildcards')
     def test_real_7zip_treats_at_sign_and_wildcard_names_as_literal_members(self):
         import os
         import shutil

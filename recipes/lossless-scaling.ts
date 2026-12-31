@@ -3,6 +3,7 @@ import type { Recipe } from './shared/types.js'
 const recipe = {
     id: 'lossless-scaling',
     "name": "Lossless Scaling",
+    environments: ['linux', 'decky'],
     "launchOptions": [
         {
             "id": "lossless-scaling",

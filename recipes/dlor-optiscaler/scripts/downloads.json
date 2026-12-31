@@ -82,6 +82,15 @@
       "size": 1712924,
       "channel": "stable"
     },
+    "7zip-windows": {
+      "repository": "ip7z/7zip",
+      "tag": "26.07",
+      "name": "7zr.exe",
+      "url": "https://github.com/ip7z/7zip/releases/download/26.07/7zr.exe",
+      "sha256": "62eaefc9b69b9e9946438f552ba465521988c10611ed5e703e6bbb15747f2beb",
+      "size": 601600,
+      "channel": "tag:26.07"
+    },
     "fsr-sdk-dx12": {
       "repository": "GPUOpen-LibrariesAndSDKs/FidelityFX-SDK",
       "tag": "v2.4.0",
@@ -147,11 +156,11 @@
     }
   },
   "runtime": {
-    "loader.py": "989ccccd9c3590ddf25f7df5480a969b0143c2e1ad7861cd9748f95b993a7193",
-    "installer.py": "c8bf0878226ce3b17b79a41f9bdf25ba69ea5fc058a04832bbd8aaa8f89c9c72",
-    "artifacts.py": "296c599f8b3f36d12713e753cb44adea86bc24b699ad15661ca9555196c36946",
-    "game_discovery.py": "a012ada64fc3cd44623f7ccad0d542370032f28eb0f6d518f3ef791ccef25bd0",
-    "update_optiscaler_config.py": "a3e77b1d47bd0a458c3cdf87e360e21f96f4c821ec2d921e31443d2704513006",
-    "nightly.py": "a7e036a5e129e96083db6b47a7b5f12cee9915c8eee82e493e2e57d7437bdfcb"
+    "loader.py": "6f57c1a7a8998cb88c44ce5daef9608f8aad5cbee279b1207c61586bd53cb703",
+    "installer.py": "703bb92a0719c89b7bc6eb069b56df18241f3d3a3e69f22666753bcf93b24e7b",
+    "artifacts.py": "a20f98ce8f8bdfe573e71e9db646277f1333e7ae3b6fc7ffcae9477d6dd4bc5c",
+    "game_discovery.py": "870fc3d0cdd061a74058881a52f31136b46eb2fc7ea78bacbcf644bc5f6cfb74",
+    "update_optiscaler_config.py": "34636a08c72576963ce7fa325e917a9e9ea1e00ecb5c352561377c098048a809",
+    "nightly.py": "56f8af162d4cb22b5f1074d09be175c6a1ac9a5929f873d919dfb7830129f9fd"
   }
 }

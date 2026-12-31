@@ -1,79 +1,116 @@
 #!/usr/bin/env bash
-# Keep this bootstrap self-contained: Steam downloads this script into bash -s.
-# These scripts run host tools only; keep Steam's libraries and overlay out of them.
-# Use builtins before the first subprocess, including logging setup (bash -s safe).
-unset LD_PRELOAD
-if [[ "${STEAM_RUNTIME:-}" == /* ]]; then
+# Generated Linux compatibility copy. The installed runner downloads only this file.
+unset LD_PRELOAD PYTHONHOME PYTHONPATH
+if [[ ${STEAM_RUNTIME:-} == /* ]]; then
     export LD_LIBRARY_PATH="${SYSTEM_LD_LIBRARY_PATH:-}"
     export PATH="${SYSTEM_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
     unset STEAM_RUNTIME
 fi
-readonly RECIPE_NAME="non-steam"
-readonly SCRIPT_NAME="resize-window"
-log_dir="${HOME}/.dlor/logs/$RECIPE_NAME/$SCRIPT_NAME"
-printf -v log_timestamp '%(%Y-%m-%dT%H-%M-%S)T' -1
-log_timestamp+=".${EPOCHREALTIME##*.}"
-log_file="$log_dir/$log_timestamp.log"
-if mkdir -p -- "$log_dir" && command -v tee >/dev/null 2>&1 && : >> "$log_file"; then
-    # Keep draining output even if a log write or the console fails.
-    exec > >(tee --output-error=warn -a -- "$log_file") 2>&1
-    # Timestamped filenames sort oldest first; keep the latest 10 per folder.
-    # Stay self-contained for scripts downloaded separately, including bash -s.
-    (
-        export LC_ALL=C
-        shopt -s nullglob
-        logs=()
-        for candidate in "$log_dir/"*.log; do
-            if [[ -f "$candidate" && ! -L "$candidate" ]]; then
-                logs+=("$candidate")
-            fi
-        done
-        excess=$(( ${#logs[@]} - 10 ))
-        if (( excess > 0 )); then
-            rm -f -- "${logs[@]:0:excess}" ||
-                printf 'Warning: could not remove old logs in %s; continuing.\n' "$log_dir" >&2
-        fi
-    )
-else
-    printf 'Warning: could not enable logging to %s; continuing.\n' "$log_file" >&2
-fi
+exec python3 -I -B - "$@" <<'DLOR_PYTHON'
+#!/usr/bin/env python3
+# Generated from recipes/non-steam/actions and recipes/shared. Do not edit.
+"""Common runtime for single-file recipe commands. No checkout or pip required."""
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import sys
+import traceback
 
-set -Eeuo pipefail
-trap 'printf "Error: %s line %s: %s (exit %s)\n" "$RECIPE_NAME/$SCRIPT_NAME" "$LINENO" "$BASH_COMMAND" "$?" >&2' ERR
 
-on_exit() {
-    local status=$?
-    # A cleanup error must not skip other cleanup or hide the original status.
-    set +e
-    if declare -F cleanup >/dev/null; then
-        cleanup
-    fi
-    printf '%s finished with exit status %s.\n' "$RECIPE_NAME/$SCRIPT_NAME" "$status"
-    exit "$status"
-}
-trap on_exit EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-printf 'Starting %s\n' "$RECIPE_NAME/$SCRIPT_NAME"
+def _open_log(recipe, script):
+    folder = Path.home().resolve(strict=True)
+    for part in ('.dlor', 'logs', recipe, script):
+        folder = folder / part
+        folder.mkdir(mode=0o700, exist_ok=True)
+        info = folder.lstat()
+        if folder.is_symlink() or (os.name == 'nt' and folder.is_junction()) or not folder.is_dir() or (
+            os.name == 'posix' and (info.st_uid != os.getuid() or info.st_mode & 0o022)
+        ):
+            raise OSError(f'unsafe log directory: {folder}')
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%f')
+    path = folder / f'{stamp}.{os.getpid()}.log'
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_APPEND, 0o600)
+    return os.fdopen(fd, 'w', encoding='utf-8', errors='replace', buffering=1), path
 
-if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
-    printf 'Usage: DLOR_NON_STEAM_APP_SIZE=fullscreen|WIDTHxHEIGHT ~/.dlor/run non-steam resize-window [commit] -- <app command...>\n'
-    exit 0
-fi
-for tool in python3 xwininfo xprop; do
-    if ! command -v "$tool" >/dev/null 2>&1; then
-        printf 'Error: required host command not found: %s\n' "$tool" >&2
-        exit 1
-    fi
-done
 
-# The runner calls helpers before launching the app. Fork a bounded monitor and
-# close its inherited output pipes so neither helper completion nor game launch
-# waits for a window. It writes diagnostics into this invocation's existing log.
-python3 - "$log_file" <<'PY'
+def _prune_logs(folder):
+    try:
+        logs = sorted(p for p in folder.glob('*.log') if not p.is_symlink() and p.is_file())
+        for path in logs[:-10]:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as error:
+                print(f'Warning: could not remove old logs: {error}', file=sys.stderr)
+    except OSError as error:
+        print(f'Warning: could not list old logs: {error}', file=sys.stderr)
+
+
+class _ConsoleLog:
+    def __init__(self, console, log):
+        self.console, self.log = console, log
+
+    def write(self, text):
+        try:
+            if self.console is not None:
+                self.console.write(text)
+        except (OSError, UnicodeError):
+            pass
+        if self.log is not None:
+            try:
+                self.log.write(text)
+            except OSError as error:
+                self.log = None
+                self.write(f'Warning: log write failed: {error}\n')
+        return len(text)
+
+    def flush(self):
+        for stream in (self.console, self.log):
+            if stream is not None:
+                try:
+                    stream.flush()
+                except OSError:
+                    pass
+
+
+def _run(recipe, script, action):
+    # DLO captures pipes. Avoid losing a whole diagnostic to the Windows code page.
+    if os.name == 'nt':
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, 'reconfigure'):
+                stream.reconfigure(encoding='utf-8', errors='replace')
+    log = path = None
+    try:
+        log, path = _open_log(recipe, script)
+    except (OSError, RuntimeError) as error:
+        print(f'Warning: could not enable logging: {error}', file=sys.stderr)
+    status = 1
+    try:
+        with redirect_stdout(_ConsoleLog(sys.stdout, log)), redirect_stderr(_ConsoleLog(sys.stderr, log)):
+            print(f'Starting {recipe}/{script}', flush=True)
+            if path:
+                _prune_logs(path.parent)
+            try:
+                status = action(sys.argv[1:], path) or 0
+            except KeyboardInterrupt:
+                status = 130
+            except SystemExit as error:
+                status = error.code if isinstance(error.code, int) else 1
+            except Exception:
+                print(f'Error: {recipe}/{script} failed', file=sys.stderr)
+                traceback.print_exc()
+            print(f'{recipe}/{script} finished with exit status {status}.', flush=True)
+    finally:
+        if log is not None:
+            try:
+                log.close()
+            except OSError as error:
+                print(f'Warning: could not close log: {error}', file=sys.stderr)
+    return status
+
+
 import ctypes
 import ctypes.util
-import fcntl
 import hashlib
 import io
 import os
@@ -145,6 +182,7 @@ def ensure_wmctrl():
     binary, package = cache / 'wmctrl', cache / asset
     # Concurrent launches share one download/extraction; atomic replacements keep
     # an interrupted installation from becoming a usable cache entry.
+    import fcntl
     with (cache / '.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if valid_file(binary, binary_hash) and (cache / 'copyright').is_file():
@@ -307,7 +345,16 @@ def monitor(x11, appid, size, deadline, wmctrl='wmctrl'):
     raise RuntimeError('No matching app window appeared within 30 seconds; leaving other windows unchanged.')
 
 
-def main():
+def action(args, log_path):
+    if args and args[0] in ('-h', '--help'):
+        print('Usage: DLOR_NON_STEAM_APP_SIZE=fullscreen|WIDTHxHEIGHT resize-window.py [GAME_DIRECTORY]')
+        return
+    if os.name == 'nt':
+        print('Skipping window resize on Windows. This action requires Linux and X11/XWayland.')
+        return
+    for tool in ('xwininfo', 'xprop'):
+        if not shutil.which(tool):
+            raise RuntimeError(f'required host command not found: {tool}')
     size = os.environ.get('DLOR_NON_STEAM_APP_SIZE', '')
     dimensions(size, (1, 1))  # Validate before detaching.
     appid = os.environ.get('SteamAppId', os.environ.get('SteamAppID', ''))
@@ -327,7 +374,7 @@ def main():
     try:
         # Avoid keeping the runner's tee/output pipes alive. Logging is best effort.
         try:
-            output = os.open(sys.argv[1], os.O_WRONLY | os.O_APPEND)
+            output = os.open(log_path or os.devnull, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
         except OSError:
             output = os.open(os.devnull, os.O_WRONLY)
         source = os.open(os.devnull, os.O_RDONLY)
@@ -336,6 +383,9 @@ def main():
         os.dup2(output, 2)
         os.close(source)
         os.close(output)
+        # The launcher must see EOF immediately. The detached monitor writes
+        # directly to the same log, without teeing messages a second time.
+        sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
         wmctrl = ensure_wmctrl()
         x11 = X11()
         try:
@@ -351,5 +401,5 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
-PY
+    sys.exit(_run('non-steam', 'resize-window', action))
+DLOR_PYTHON

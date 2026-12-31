@@ -146,7 +146,7 @@ and is not fabricated here.
   directory/INI or deleting ownership records is not an automatic migration.
 - OFF never downloads or unpacks the addon. Verified source/ZIP caches persist
   across OFF. Cold source acquisition may still be needed for OFF; the stock
-  runner itself also fetches its physical shell entrypoint.
+  runner can reuse a cached commit-pinned entrypoint.
 - Auxiliary failures return nonzero and are logged; the stock runner continues
   the game. Failure does not prove the game is compatible or that frame generation
   works. Locks protect cooperating recipe invocations, not a malicious same-user
@@ -168,13 +168,14 @@ This matches published release bytes; it is not a publisher signature or vendor
 endorsement. No OptiScaler core, Python package, setup program, or additional model
 is acquired.
 
-The commit-pinned shell embeds an independent bundle repository/revision and one
-manifest SHA256. It authenticates a private read-only JSON snapshot, extracts the
-loader hash with Bash builtins, authenticates a private physical `loader.py`, and
-runs `python3 -I -B` on that file. The loader rechecks manifest and runtime bytes.
-No Python heredoc or `python -c` is part of the runtime chain. Host environment
-cleanup is scoped to auxiliary processes; cache-creation `umask 077` is restored
-before invoking the loader and never changes the game's inherited mask.
+The standalone [install.py](scripts/install.py) and [uninstall.py](scripts/uninstall.py)
+commands take the game directory as their argument. The generator uses
+[actions/source.json](actions/source.json) to pin the bundle repository and
+revision. Each command verifies a private read-only snapshot of the JSON
+manifest, then verifies a private copy of `loader.py` against the manifest
+before starting isolated Python. The loader rechecks both files. The generated
+Linux compatibility copies run the same Python commands with Steam environment
+cleanup scoped to the helper.
 
 ### Licensing boundary
 
@@ -202,7 +203,7 @@ upstream setup/DLLs or a game. The archive is not checked in. Set
 `ANR_TEST_ARCHIVE` to an existing V.B19 copy (default
 `$TMPDIR/anr-fg-V.B19-addon.zip`). Update regressions also use the official V.B14
 archive at `ANR_TEST_PREVIOUS_ARCHIVE` (default `$TMPDIR/anr-fg-V.B14-addon.zip`),
-verified against `downloads.regression_vb14` in `downloads.json`. That descriptor
+verified against `tests/fixtures/vb14-addon.json`. That descriptor
 is only a regression fixture; runtime install/removal does not consult it.
 
 ```sh
@@ -210,16 +211,19 @@ python3 -I -B -m unittest discover -s recipes/anr-framegen/tests -v
 node_modules/.bin/tsc -p tsconfig.recipes.json --noEmit
 ```
 
-Commit reviewed runtime changes before repinning physical entrypoints. The bundle
-revision must contain the exact `loader.py` and `downloads.json` bytes authenticated
-by the generated shell:
+Run `python3 -I -B recipes/anr-framegen/scripts/update-source-hashes.py` to
+prepare the runtime. Commit the reviewed `loader.py` and `downloads.json` bytes
+together. Update the pin with
 
 ```sh
 python3 -I -B recipes/anr-framegen/scripts/update-source-hashes.py --bundle-revision <full-runtime-bundle-commit>
 ```
 
-An ordinary rerun retains the prior revision; the generator never commits,
-fetches, or builds `recipes.json`. Verify published bundle availability and the
+Commit `actions/source.json` with the regenerated install and uninstall
+commands (both Python and Bash). Run `pnpm scripts:build --verify-pins` and
+push both commits together. An ordinary rerun retains the saved revision.
+The generator never commits, fetches, or builds `recipes.json`.
+Verify published bundle availability and the
 actual DLO consumer/stock-runner path, then generate the catalog against a source
 commit containing the repinned entrypoints. File-preparation and launcher tests
 do not establish native initialization, GPU compatibility or gameplay results.

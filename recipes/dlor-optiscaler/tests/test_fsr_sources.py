@@ -48,7 +48,7 @@ class FsrSourceTests(unittest.TestCase):
         self.stack.enter_context(patch.object(artifacts, "download_asset", side_effect=self.download))
         self.stack.enter_context(patch.object(self.installer, "cached_package", side_effect=lambda asset, cache: self.core if asset["repository"] == "optiscaler/OptiScaler-nightly" else self.packages[asset["sha256"]]))
         self.stack.enter_context(patch.object(game_discovery, "discover_game_directory", return_value=self.target))
-        self.stack.enter_context(patch.dict(os.environ, {"HOME": str(self.home)}, clear=True))
+        self.stack.enter_context(patch.dict(os.environ, {"HOME": str(self.home), "USERPROFILE": str(self.home)}, clear=True))
         self.add_asset("optiscaler/OptiPatcher", "stable", "OptiPatcher_v0.42.asi", b"synthetic ASI")
         self.add_asset("optiscaler/OptiScaler-nightly", "nightly", "OptiScaler.7z", b"synthetic core archive")
         self.add_asset("xXJSONDeruloXx/OptiScaler-Bleeding-Edge", "tag:opti-9-2-a", DLL, b"synthetic legacy upscaler")
@@ -365,7 +365,7 @@ class FsrSourceTests(unittest.TestCase):
         self.assertEqual((self.target / "OptiScaler" / DLL).read_bytes(), b"synthetic SDK 2.4.0")
         self.run_action("upgrade", "bundled")
         self.assertEqual((self.target / "OptiScaler" / DLL).read_bytes(), b"synthetic bundled SDK")
-        self.assertFalse(list(self.target.rglob("*LICENSE*")))
+        self.assertFalse(any(path.is_file() for path in self.target.rglob("*LICENSE*")))
 
     def test_failed_profile_switch_rolls_back_files_and_exact_component_provenance(self):
         self.add_sdk()

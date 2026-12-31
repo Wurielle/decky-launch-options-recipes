@@ -38,23 +38,18 @@ class REFrameworkLoggingTests(ScriptLoggingFixture):
     def test_log_write_failure_does_not_stop_output_or_commands(self):
         self.check_log_write_failure()
 
-    def test_unexpected_failure_logs_status_and_cleanup_errors(self):
-        self.tool("curl", '''
-if [[ "$*" == *url_effective* ]]; then
-    printf 'https://github.com/praydog/REFramework-nightly/releases/tag/test'
-else
-    echo 'artifact download failed' >&2
-    exit 22
-fi''')
-        self.tool("unzip", "exit 0")
-        self.tool("rm", "echo 'cleanup failed' >&2; exit 9")
+    def test_unexpected_failure_logs_status_and_cleans_up(self):
+        script = self.scripts["reframework-update"]
+        script.write_text(script.read_text().replace("version = latest_version()", "version = 'test'").replace(
+            "opener = urllib.request.build_opener(SecureRedirect())",
+            "output.write_bytes(b'partial')\n    raise OSError('artifact download failed')"))
         result = self.run_script("reframework-update", self.game)
-        self.assertEqual(result.returncode, 22, result.stderr)
+        self.assertEqual(result.returncode, 1, result.stderr)
         log = self.log("reframework-update")
         self.assertIn("artifact download failed", log)
-        self.assertIn("reframework/update line", log)
-        self.assertIn("cleanup failed", log)
-        self.assertIn("finished with exit status 22", log)
+        self.assertIn("finished with exit status 1", log)
+        self.assertEqual(list((self.root / 'reframework-cache/test').iterdir()), [])
+        self.assertEqual((self.game / 'dinput8.dll').read_text(), 'original')
 
     def test_uninstaller_success_is_logged(self):
         result = self.run_script("reframework-uninstall", self.game)
@@ -70,6 +65,10 @@ fi''')
             (self.game / "dinput8.dll").write_text("original")
 
     def test_host_tools_escape_steam_libraries_but_game_keeps_its_environment(self):
+        script = self.scripts['reframework-update']
+        script.write_text(script.read_text().replace('version = latest_version()', '''
+    assert not os.environ.get('LD_LIBRARY_PATH') and not os.environ.get('LD_PRELOAD')
+    version = 'test' '''))
         self.check_host_tools_environment('''
 if [[ -n "${LD_LIBRARY_PATH:-}" || -n "${LD_PRELOAD:-}" ]]; then
     echo "curl: Steam libcurl does not provide CURL_OPENSSL_4" >&2
@@ -78,14 +77,14 @@ fi
 if [[ "$*" == *raw.githubusercontent.com* ]]; then
     while [[ "$1" != --output && "$1" != -o ]]; do shift; done
     cat "$TEST_RECIPE_SCRIPT" > "$2"
-elif [[ "$*" == *url_effective* ]]; then
-    printf 'https://github.com/praydog/REFramework-nightly/releases/tag/test'
 else
     echo 'unexpected artifact download' >&2
     exit 22
 fi''', ["reframework-cache/test/dinput8.dll"])
 
     def test_launch_wrappers_continue_after_real_script_failures(self):
+        # Invalid target for both actions: fail before network or filesystem writes.
+        self.game = self.root / 'missing'
         self.check_launch_failure_continuation()
 
 

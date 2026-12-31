@@ -9,7 +9,7 @@ import {test} from 'node:test'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const revision = '1234567890abcdef1234567890abcdef12345678'
 
-function fixture(t, {environmentVariableMerges} = {}) {
+function fixture(t, {environments, environmentVariableMerges} = {}) {
     const directory = mkdtempSync(path.join(tmpdir(), 'recipe-store-'))
     t.after(() => rmSync(directory, {recursive: true, force: true}))
     const compiled = path.join(directory, '.generated/recipes-build')
@@ -17,7 +17,7 @@ function fixture(t, {environmentVariableMerges} = {}) {
         mkdirSync(path.join(directory, name), {recursive: true})
     }
     writeFileSync(path.join(directory, 'package.json'), '{"type":"module"}')
-    for (const file of ['scripts/build-recipes.js', 'store.config.js', 'recipes/shared/remote-script.js']) {
+    for (const file of ['scripts/build-recipes.js', 'store.config.js', 'recipes/shared/remote-script.js', 'recipes/shared/environments.js']) {
         copyFileSync(path.join(root, '.generated/recipes-build', file), path.join(compiled, file))
     }
     for (const [source, name, helper] of [['alpha.ts', 'Alpha', './shared/remote-script.js'], ['beta/index.ts', 'Beta', '../shared/remote-script.js']]) {
@@ -27,6 +27,7 @@ function fixture(t, {environmentVariableMerges} = {}) {
             export default {
                 id: '${name.toLowerCase()}',
                 name: '${name}',
+                ${name === 'Alpha' && environments !== undefined ? `environments: ${JSON.stringify(environments)},` : ''}
                 launchOptions: [{id: '${name.toLowerCase()}', on: remoteScript('example', 'install')}],
                 ${name === 'Alpha' && environmentVariableMerges !== undefined ? `environmentVariableMerges: ${JSON.stringify(environmentVariableMerges)},` : ''}
             }
@@ -83,7 +84,30 @@ test('store contains only metadata while recipes retain their order and commit p
     assert.equal(project.read('store.json'), original)
 })
 
-test('maintained recipes declare unique stable IDs independent of their display names', async () => {
+test('environment lists preserve explicit targets, empty lists and legacy omission', (t) => {
+    for (const environments of [[], ['{{env:TEST_HOST}}', 'future-host', 'decky']]) {
+        const project = fixture(t, {environments})
+        const result = project.build({TEST_HOST: 'windows'})
+        assert.equal(result.status, 0, result.stderr)
+        const [legacy, recipe] = JSON.parse(project.read('recipes.json'))
+        assert.equal(Object.hasOwn(legacy, 'environments'), false)
+        assert.deepEqual(recipe.environments, environments.length ? ['windows', 'future-host', 'decky'] : [])
+        assert.equal(recipe.launchOptions[0].on, `~/.dlor/run example install ${revision} -- %command%`)
+    }
+})
+
+test('invalid author environment lists fail before publishing a partial catalog', (t) => {
+    for (const environments of ['decky', null, {}, ['decky', 1], [''], [' linux'], ['Windows'], ['linux decky']]) {
+        const project = fixture(t, {environments})
+        const original = project.read('recipes.json')
+        const result = project.build()
+        assert.notEqual(result.status, 0)
+        assert.match(result.stderr, /alpha\.js.*environments/)
+        assert.equal(project.read('recipes.json'), original)
+    }
+})
+
+test('maintained recipes declare unique stable IDs and explicit host support', async () => {
     const {existsSync, readdirSync} = await import('node:fs')
     const sources = readdirSync(path.join(root, 'recipes'), {withFileTypes: true})
         .filter(entry => entry.isFile()
@@ -110,6 +134,13 @@ test('maintained recipes declare unique stable IDs independent of their display 
     })
     assert.ok(ids.length > 0)
     assert.equal(new Set(ids).size, ids.length)
+    const targets = new Map(recipes.map(recipe => [recipe.id, recipe.environments]))
+    for (const id of ['anr-framegen', 'dlor-optiscaler', 'reframework']) {
+        assert.deepEqual(targets.get(id), ['windows', 'linux', 'decky'], id)
+    }
+    for (const id of ['optiscaler', 'lossless-scaling', 'mangohud', 'proton', 'wine', 'non-steam', 'decky-launch-options']) {
+        assert.deepEqual(targets.get(id), ['linux', 'decky'], id)
+    }
 })
 
 test('recipe merge lists preserve IDs, delimiters, and build-time placeholders alongside legacy recipes', (t) => {

@@ -36,7 +36,23 @@ Every dropdown's **None** entry leaves explicit user environment policy untouche
 
 ## Downloads and integrity
 
-The checked-in [`scripts/downloads.json`](scripts/downloads.json) pins the exact URLs, SHA256, sizes, repositories, tags and names of all **16 external payload downloads**: official nightly core, mandatory official stable OptiPatcher, four DLLs across the three legacy compatibility profiles, conditional official Linux x64/arm64/x86 7zip consoles, the official SDK DX12 upscaler and full license, four optimized GPU-family archives, and the optimized project's GPL license. Only the selected source is acquired, not every alternative. Ordinary installation does not query mutable release metadata. Release-asset pins were checked against GitHub metadata and complete downloaded bytes; SDK/legal source-file pins use full-commit URLs and complete-byte hashes, not release-asset signatures. Missing, unsupported, or mismatched digests abort preparation before game files are changed. Each raw payload, archive and cached extracted package is verified before use. The private per-game journal records source/profile identity and exact descriptor provenance; selected archive members additionally record their paths and SHA256 values.
+**Windows requires no 7-Zip installation.** When a 7z archive needs extraction,
+the helper checks Program Files and absolute PATH entries for the pinned
+standalone console or a known x64 `7z.exe` and `7z.dll` pair (25.01 or 26.07).
+It skips the working directory and game tree. Other versions, incomplete pairs
+and checksum mismatches trigger the portable fallback.
+
+The fallback uses the [official 26.07 release](https://github.com/ip7z/7zip/releases/tag/26.07)
+of `7zr.exe` (x86, 601600 bytes). The manifest fixes its SHA-256 and size.
+Install and both nightly paths share the verified copy under
+`~/.dlor/cache/dlor-optiscaler/artifacts/7zip-windows/`. A warm console cache
+works offline. Nightly core metadata still requires a fresh response.
+Missing or corrupt console bytes require a verified download before extraction
+can proceed. Each extraction uses a fresh directory containing only verified
+files. Each listing and member read rechecks those files under a read lock.
+The helper leaves PATH and the system installation unchanged.
+
+The checked-in [`scripts/downloads.json`](scripts/downloads.json) pins the exact URLs, SHA256, sizes, repositories, tags and names of all **17 external payload downloads**. These include the official nightly core, mandatory official stable OptiPatcher, four DLLs across the three legacy compatibility profiles, conditional Linux and Windows consoles, the official SDK DX12 upscaler and full license, four optimized GPU-family archives, and the optimized project's GPL license. Only the selected source is acquired. Ordinary installation does not query mutable release metadata. Release-asset pins were checked against GitHub metadata and complete downloaded bytes. SDK and legal source-file pins use full-commit URLs and complete-byte hashes. Missing, unsupported, or mismatched digests abort preparation before game files are changed. Each raw payload, archive and cached extracted package is verified before use. The private per-game journal records source/profile identity and exact descriptor provenance. Selected archive members additionally record their paths and SHA256 values.
 
 The SDK's full license and optimized GPL license, archive `NOTICE.md`, and selected Lossy `WARNING.txt` are installed under the effective supporting-library directory's `licenses/fsr-profile/`, through the same ownership transaction as the DLL. Returning to bundled restores the core upscaler and removes unchanged obsolete source files/notices; user edits are preserved. Optimized binaries are third-party modifications with AMD's signature removed, not AMD-endorsed builds. Their upstream source/license notices are retained; no legal audit or complete reproducibility claim is made, and upstream reports some current Lossy build tools are not yet published. No payload is rehosted in this repository.
 
@@ -44,7 +60,7 @@ GitHub-provided hashes establish agreement with the GitHub-hosted release. They 
 
 Caches live under `~/.dlor/cache/dlor-optiscaler/`; journals/backups under `~/.dlor/state/dlor-optiscaler/`. Normal installs use the JSON pins regardless of metadata-cache age. With **OptiScaler Nightly Upgrade** enabled, the core requests a fresh official nightly response on every enabled launch, bypassing metadata TTL and refusing stale/offline fallback. A fresh complete upstream `sha256:` digest is mandatory; unavailable/invalid metadata fails closed while the stock runner continues the game. Other components, including the named FSR 4.1.1 profiles, remain pinned. Valid extracted files are reused; corrupted/incomplete preparation is rebuilt. Uninstall does not resolve release metadata or download mod payloads, and reusable download caches remain.
 
-ZIP, supported tar formats, and 7z/BCJ2 are handled without running upstream setup scripts. If no compatible native 7zip console exists, an official `ip7z/7zip` console is downloaded, SHA-verified, and cached privately. No sudo, global pip installation, desktop dialogs, or system package changes are used. Archive traversal, links, devices, privileged modes, ambiguous Windows paths, and size/count overflows are rejected.
+ZIP, supported tar formats, and 7z/BCJ2 are handled without running upstream setup scripts. On Linux, if no compatible native 7zip console exists, an official `ip7z/7zip` console is downloaded, SHA-verified, and cached privately. No sudo, global pip installation, desktop dialogs, or system package changes are used. Archive traversal, links, devices, privileged modes, ambiguous Windows paths, and size/count overflows are rejected.
 
 ## Placement and restoration
 
@@ -56,13 +72,18 @@ Without explicit environment overrides, the only production INI setting changed 
 
 ### Explicit environment-to-INI settings
 
+Windows folds environment variable names to uppercase. The bare `Path`
+setting is ignored there to avoid importing the system executable search path.
+Use `OptiScaler_Plugins_Path` for an explicit plugin directory. Ambiguous
+case-insensitive matches are refused.
+
 The physical `scripts/update_optiscaler_config.py` ports the user's [Decky-Framegen updater contribution](https://github.com/xXJSONDeruloXx/Decky-Framegen/blob/main/defaults/assets/update-optiscaler-config.py), retaining its BSD-3-Clause attribution. It is distributed and SHA-verified with this recipe, not fetched from Framegen at runtime. The three familiar environment formats target **existing, case-sensitive keys**:
 
 - `OptiScaler_Section_Key=value`, for example `OptiScaler_Plugins_LoadAsiPlugins=false`.
 - `Section_Key=value`, for example `Plugins_LoadAsiPlugins=false`.
 - `Key=value`, only when that exact key occurs in exactly one section.
 
-Sections may use their exact spelling or omit `-` and `.`, so `OptiScaler_VSync_Key` and `VSync_Key` target `[V-Sync] Key`. Deterministic priority is **full OptiScaler prefix > section prefix > unique bare key**, independent of environment enumeration order. Conflicting equal-priority aliases and ambiguous normalized section/key matches are refused; unknown keys and ambiguous bare keys are ignored. `PATH` and `Path` remain distinct. Use ordinary DLO environment assignments; no new UI selector or plugin/runner change is needed. Prefer the full prefix to avoid accidental collisions with unrelated ambient variables.
+Sections may use their exact spelling or omit `-` and `.`, so `OptiScaler_VSync_Key` and `VSync_Key` target `[V-Sync] Key`. Deterministic priority is **full OptiScaler prefix > section prefix > unique bare key**, independent of environment enumeration order. Conflicting equal-priority aliases and ambiguous normalized section/key matches are refused. Unknown keys and ambiguous bare keys are ignored. On Linux, `PATH` and `Path` remain distinct. Use ordinary DLO environment assignments. Prefer the full prefix to avoid accidental collisions with unrelated ambient variables.
 
 Overrides are resolved against the existing INI, or the verified upstream template for a new installation, **before** library/plugin placement. The same effective bytes are checked under the installation lock and committed through the ownership transaction. Unsafe/outside-game/symlinked/ambiguous paths are still refused, not repaired. An explicit `LoadAsiPlugins=false` wins over the default and disables ASI loading, including OptiPatcher; it does not omit the mandatory ASI file.
 
@@ -76,17 +97,15 @@ Install overwrites every file in its installation plan, including manually repla
 
 ## Entry points and runner contract
 
-The Install and Uninstall choices use the existing two-argument `remoteScript` helper to call commit-pinned `install.sh` and `uninstall.sh` through the unchanged helper-only `~/.dlor/run`. There is no inline launcher/bootstrap, wrapper mode, HelixSR dependency, plugin update, or shared runner/schema change. Other ordinary helper recipes can run before or after these calls.
+The Install and Uninstall choices use `remoteScript` with the existing Linux runner. The standalone Python commands are [install.py](scripts/install.py), [uninstall.py](scripts/uninstall.py) and [update-nightly.py](../optiscaler/scripts/update-nightly.py). They take the game directory as their argument. Edit [actions/bundle.py](actions/bundle.py) for action selection and host settings. The [shared builder](../shared/build_scripts.py) generates the Python commands and their Linux compatibility copies.
 
 Explicit OptiScaler Proxy choices export `DLOR_OPTISCALER_PROXY` with the DLL basename. None exports nothing. Install appends the matching Wine override to the existing list in its pre-launch command, defaults to DXGI when the variable is unset or empty, and sets `SteamDeck=0`. The stock runner continues the original game command after helper failure, with the selected override still applied. All OFF fields are empty.
 
-Each generated shell defines its own `BUNDLE_REVISION` and `BUNDLE_REPOSITORY` for the immutable verified Python/JSON bundle. They need not equal the outer shell's catalog revision. Script-local source exports never alter the game's environment, and unrelated shared-runner revision variables cannot redirect them. Advanced direct callers can override the namespaced source variables inside their script environment; ordinary action selections require no such preparation.
+[actions/source.json](actions/source.json) pins the bundle repository and full revision independently of the catalog revision. Direct callers can override the source location with `DLOR_OPTISCALER_SOURCE_REPOSITORY` and `DLOR_OPTISCALER_SOURCE_REVISION`. The expected manifest hash remains fixed.
 
-The outer shell entrypoints retain the ordinary DLOR trust boundary: the unchanged runner fetches complete commit-pinned HTTPS scripts. They intentionally have no self-hashes in the JSON, avoiding a self-hash cycle. The generated shells contain only a `MANIFEST_SHA256` trust anchor, never artifact or module digest literals. Each shell authenticates a private snapshot of `scripts/downloads.json`, builtin-extracts its canonical `loader.py` digest, then authenticates a private loader snapshot. Both snapshots are read-only. The physical loader rechecks the JSON SHA before parsing it and compiles the complete SHA-verified runtime module bytes directly, ignoring all `.pyc` files. The JSON runtime map includes `loader.py`, `installer.py`, `artifacts.py`, `game_discovery.py`, `update_optiscaler_config.py` and the legacy-only `nightly.py`; normal Install/Uninstall need not download the legacy module. All source URLs are derived from the validated source repository/full revision and these recipe-local filenames. A corrupt cache must be repaired before use. Downloads are bounded HTTPS-only curl with EOF stdin; same-cache-filesystem rename publishes verified bytes. HOME is canonicalized before constructing the private source cache, accepting legitimate HOME-ancestor symlinks while rejecting internal cache links.
+The Python entrypoint verifies the manifest SHA-256 before parsing its runtime map. It verifies the loader against that map and launches it from a private, read-only snapshot with isolated Python. The loader rechecks the manifest and compiles verified source bytes for the required modules, ignoring cached bytecode. Normal Install and Uninstall skip the legacy `nightly.py` module. Source downloads use bounded HTTPS requests with closed stdin. Verified files are published by rename within the private cache. The helper accepts symlinked home ancestors and rejects symlinks inside the cache.
 
-Direct administrative invocation uses the source repository/revision already embedded in each script; no source-context environment setup is required. The cached loader, Python modules, and verified payloads can be reused offline, but **the stock runner still downloads the outer shell entrypoint on every launch**. A fully offline launch therefore continues the game without running a freshly acquired helper.
-
-Each entry logs separately under `~/.dlor/logs/dlor-optiscaler/install/` or `uninstall/`, retaining ten regular log files per entry; the stock runner also maintains its own `~/.dlor/logs/run/` logs. Logging is best-effort. Auxiliary host cleanup and recipe logging stay within the helper, preserving the game's argv, stdin, inherited descriptors, environment (apart from declared DLO assignments), and exit status. No recipe-local wrapper cancellation guarantees are added to the unchanged runner. The shell bootstrap kills/reaps only its exact loader downloader and removes its own private work directory when that bootstrap receives SIGINT/SIGTERM. The Python module source loader retains cancellation of its own auxiliary download when the loader receives a signal. Neither contract adds parent-only cancellation guarantees to the stock runner.
+A pinned command can reuse the runner cache offline. The source bundle and release payloads have separate caches. Each action keeps up to ten logs in its own folder under `~/.dlor/logs/`. The Linux runner keeps its own logs under `~/.dlor/logs/run/`. Logging failures leave the helper runnable. On interruption the entrypoint stops its child and cleans up the temporary snapshots. The runner retains the game's original arguments, stdin, inherited descriptors, environment and exit status, including when a helper fails.
 
 ### Compatible Nightly Upgrade
 
@@ -100,9 +119,20 @@ Only a game with no DLOR journal can take the physical legacy fgmod updater path
 
 Update exact asset descriptors in `scripts/downloads.json` after checking the intended official/versioned release and rehashing the complete downloaded bytes. Keep named FSR 4.1.1 selections on their selected tags; do not silently substitute a different driver release. Prefer versioned stable OptiPatcher URLs, not mutable `rolling` assets. If an upstream URL's bytes change, old pins deliberately fail closed until explicitly reviewed/updated; never accept a fresh hash for mismatched bytes automatically.
 
-After editing pins or runtime modules, regenerate the JSON hashes with `python3 -I -B recipes/dlor-optiscaler/scripts/update-source-hashes.py` and commit the updated bundle. Then rerun that generator with `--source-revision <full-bundle-commit>` and, for a forked bundle, `--source-repository owner/repository`; commit the resulting entrypoints and publish the catalog normally. The generator preserves the existing embedded bundle context on later runs without flags. Pure shell/index changes can keep the previous immutable bundle, provided its JSON and runtime bytes still match. No source context is added to the action commands. The generator does not touch shared runner/schema or `recipes.json`. Re-import saved options after publication.
+1. After editing pins or runtime modules, regenerate the JSON hashes with `python3 -I -B recipes/dlor-optiscaler/scripts/update-source-hashes.py`. Commit the updated runtime modules and `scripts/downloads.json` together.
+2. Rerun that generator with `--source-revision <full-bundle-commit>` and, for a forked bundle, `--source-repository owner/repository`. Commit `actions/source.json` with the regenerated install, uninstall and nightly upgrade entrypoints (both Python and Bash). Later builds read the saved pin.
+3. Run `pnpm scripts:build --verify-pins` and push both commits together. Re-import saved options after publication.
+
+Action or index changes can keep the previous immutable bundle, provided its JSON and runtime bytes still match. No source context is added to the action commands. The generator does not touch shared runner/schema or `recipes.json`.
 
 ## Validation boundary
+
+Run `python.exe -IB -m unittest discover -s recipes/dlor-optiscaler/tests -p test_windows_7zip.py -v`
+for offline console checks. Set `DLOR_TEST_7ZR` to a local copy of the exact
+manifest-pinned executable to include the BCJ2 integration test. It checks
+the bytes before running a private copy and exercises managed preparation
+and legacy nightly extraction with synthetic files and simulated HTTP responses.
+No game or extracted payload runs.
 
 The pinned official `nightly-20261025` archive (`OptiScaler_v10.0.0-pre1_20261025.7z`) matched GitHub SHA256 `6bb2e9cd6ac0204c76c974df1c202afb1fc7a765844a9ccf608103557aa595fe`. A disposable nested game tree exercised its real 18-file payload through bundled → SDK → all eight optimized GPU/variant choices → bundled → Uninstall, using the physical installer transaction and previously verified cached payloads. Installed upscaler hashes matched the selected SDK/archive member, unrelated INI bytes remained intact, obsolete notices were removed, and Uninstall left no game files. No DLL or setup program was executed; this direct-installer check is separate from published-source runner verification.
 

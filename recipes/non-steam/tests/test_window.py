@@ -1,5 +1,6 @@
 """Offline window ownership, sizing, logging, and runner-continuation checks."""
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -19,8 +20,9 @@ install_runner = runpy.run_path(str(Path(__file__).resolve().parents[3] / 'scrip
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / 'recipes/non-steam/scripts/resize-window.sh'
-window = types.ModuleType('non_steam_window')
-exec(compile(SCRIPT.read_text().split("<<'PY'\n", 1)[1].rsplit('\nPY', 1)[0], str(SCRIPT), 'exec'), window.__dict__)
+spec = importlib.util.spec_from_file_location('window', SCRIPT.with_suffix('.py'))
+window = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(window)
 
 
 class WindowTests(unittest.TestCase):
@@ -182,7 +184,7 @@ class RunnerTests(unittest.TestCase):
         path.chmod(0o755)
 
     def help(self):
-        return subprocess.run(['bash', str(SCRIPT), '--help'], env=self.env, capture_output=True, text=True, timeout=10)
+        return subprocess.run([sys.executable, '-I', '-B', str(SCRIPT.with_suffix('.py')), '--help'], env=self.env, capture_output=True, text=True, timeout=10)
 
     def test_help_log_retention_preserves_unrelated_entries(self):
         logs = self.home / '.dlor/logs/non-steam/resize-window'
@@ -215,20 +217,20 @@ class RunnerTests(unittest.TestCase):
         self.tool('curl', 'while [[ "$1" != --output ]]; do shift; done\ncat "$FIXTURE_SCRIPT" > "$2"\n')
         for tool in ['wmctrl', 'xprop', 'xwininfo']:
             self.tool(tool, 'exit 0\n')
-        self.tool('python3', '[[ -z "${LD_PRELOAD:-}" && -z "${STEAM_RUNTIME:-}" && -z "${LD_LIBRARY_PATH:-}" ]] || exit 99\necho "fixture host failure" >&2\nexit 17\n')
+        self.tool('python3', '[[ -z "${LD_PRELOAD:-}" && -z "${STEAM_RUNTIME:-}" && -z "${LD_LIBRARY_PATH:-}" ]] || exit 99\nexec ' + sys.executable + ' "$@"\n')
         self.env.update(FIXTURE_SCRIPT=str(SCRIPT), STEAM_RUNTIME='/fixture/runtime',
                         LD_LIBRARY_PATH='/fixture/steam-libs', SYSTEM_LD_LIBRARY_PATH='',
-                        SteamAppId='3433671360', DLOR_NON_STEAM_APP_SIZE='fullscreen')
+                        SteamAppId='3433671360', DLOR_NON_STEAM_APP_SIZE='invalid')
         command = [str(self.home / '.dlor/run'), 'non-steam', 'resize-window', '1' * 40, '--',
                    '/bin/bash', '-c', 'printf "%s|%s|%s" "$1" "$STEAM_RUNTIME" "$LD_LIBRARY_PATH"; exit 37',
                    '--', 'argument with spaces and $literal']
         result = subprocess.run(command, env=self.env, capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 37, result.stderr)
         self.assertIn('argument with spaces and $literal|/fixture/runtime|/fixture/steam-libs', result.stdout)
-        self.assertIn('Recipe helper failed (exit 17)', result.stderr)
+        self.assertIn('Recipe helper failed (exit 1)', result.stderr)
         log = next((self.home / '.dlor/logs/non-steam/resize-window').glob('*.log')).read_text()
-        self.assertIn('fixture host failure', log)
-        self.assertIn('finished with exit status 17', log)
+        self.assertIn('Choose fullscreen or WIDTHxHEIGHT', log)
+        self.assertIn('finished with exit status 1', log)
 
 
 if __name__ == '__main__':

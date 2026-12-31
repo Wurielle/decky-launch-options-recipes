@@ -41,12 +41,18 @@ class Bootstrap(unittest.TestCase):
         self.assertEqual(set(manifest['downloads']), {'addon'})
         self.assertNotIn('FG-V.B14', json.dumps(manifest))
 
+    def copy_sources(self, root):
+        scripts = root / 'recipes/anr-framegen/scripts'
+        shutil.copytree(SCRIPTS, scripts)
+        shutil.copytree(HERE / 'actions', scripts.parent / 'actions')
+        shutil.copytree(HERE.parent / 'shared', root / 'recipes/shared')
+        return scripts
+
     def fixture(self):
         temporary = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
-        scripts = root / 'scripts'
-        shutil.copytree(SCRIPTS, scripts)
+        scripts = self.copy_sources(root)
         subprocess.run([sys.executable, '-I', '-B', str(scripts / 'update-source-hashes.py'), '--bundle-revision', REVISION], check=True, capture_output=True)
         home, game, bins = root / 'home', root / 'Game ü', root / 'bin'
         home.mkdir(); game.mkdir(); bins.mkdir()
@@ -85,7 +91,7 @@ class Bootstrap(unittest.TestCase):
         self.assertEqual(len(list((home / '.dlor/logs/anr-framegen/install').glob('*.log'))), 2)
         self.assertFalse(list(home.rglob('.loader.*')))
 
-    def test_corrupt_source_download_never_executes_python(self):
+    def test_corrupt_source_download_never_executes_loader(self):
         for corruption in ('manifest', 'loader'):
             with self.subTest(corruption=corruption):
                 root, scripts, home, game, env = self.fixture()
@@ -94,7 +100,7 @@ class Bootstrap(unittest.TestCase):
                 result = self.invoke(scripts, game, env, check=False)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('checksum mismatch', result.stdout + result.stderr)
-                self.assertFalse((root / 'mask.log').exists())
+                self.assertNotIn('unverified code executed', result.stdout + result.stderr)
                 self.assertEqual((game / 'OptiScaler.ini').read_bytes(), original)
                 self.assertFalse((game / 'custom').exists())
                 self.assertFalse(list(home.rglob('.loader.*')))
@@ -119,7 +125,7 @@ class Bootstrap(unittest.TestCase):
         logs = list((home / '.dlor/logs/anr-framegen/install').glob('*.log'))
         self.assertEqual(len(logs), 1)
         self.assertIn('addon download failed', logs[0].read_text())
-        self.assertIn('exit status: 1', logs[0].read_text())
+        self.assertIn('exit status 1', logs[0].read_text())
         self.assertFalse(list(home.rglob('.download-*')))
 
     def test_log_retention_and_unavailable_logging_do_not_block_helper(self):
@@ -143,6 +149,11 @@ class Bootstrap(unittest.TestCase):
         self.assertFalse((game / 'custom').exists())
 
     def test_direct_loader_termination_reaps_its_payload_downloader(self):
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signal=signum):
+                self.check_loader_termination(signum)
+
+    def check_loader_termination(self, signum):
         root, scripts, home, game, env = self.fixture()
         env['ANR_BLOCK_PAYLOAD'] = '1'
         env['DLOR_ANR_MANIFEST'] = str(scripts / 'downloads.json')
@@ -156,9 +167,9 @@ class Bootstrap(unittest.TestCase):
             time.sleep(0.02)
         self.assertTrue(marker.exists(), 'payload child did not reach controlled wait')
         downloader_pid = int(marker.read_text())
-        child.send_signal(signal.SIGTERM)
+        child.send_signal(signum)
         stdout, stderr = child.communicate(timeout=10)
-        self.assertEqual(child.returncode, 143, stdout + stderr)
+        self.assertEqual(child.returncode, 128 + signum, stdout + stderr)
         with self.assertRaises(ProcessLookupError):
             os.kill(downloader_pid, 0)
         self.assertFalse(list(home.rglob('.download-*')))
@@ -191,18 +202,17 @@ class Bootstrap(unittest.TestCase):
         generator = SCRIPTS / 'update-source-hashes.py'
         self.assertTrue(generator.exists(), 'source pin generator is missing')
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as temporary:
-            scripts = Path(temporary) / 'scripts'
-            shutil.copytree(SCRIPTS, scripts)
+            scripts = self.copy_sources(Path(temporary))
             subprocess.run([sys.executable, '-I', '-B', str(scripts / generator.name), '--bundle-revision', REVISION], check=True, capture_output=True)
             manifest = json.loads((scripts / 'downloads.json').read_bytes())
             self.assertEqual(manifest['runtime']['loader.py'], hashlib.sha256((scripts / 'loader.py').read_bytes()).hexdigest())
             for entry in ('install', 'uninstall'):
                 shell = (scripts / (entry + '.sh')).read_text()
-                self.assertIn('BUNDLE_REVISION=' + REVISION, shell)
-                self.assertIn(hashlib.sha256((scripts / 'downloads.json').read_bytes()).hexdigest(), shell)
-                self.assertIn('python3 -I -B "$private_work/loader.py"', shell)
-                self.assertNotIn('python3 -c', shell)
-                self.assertNotIn('python3 - <<', shell)
+                command = (scripts / (entry + '.py')).read_text()
+                self.assertIn(f'BUNDLE_REVISION = {REVISION!r}', command)
+                self.assertIn(hashlib.sha256((scripts / 'downloads.json').read_bytes()).hexdigest(), command)
+                self.assertIn("sys.executable, '-I', '-B', str(loader)", command)
+                self.assertIn(command, shell)
                 self.assertEqual(subprocess.run(['bash', '-n', str(scripts / (entry + '.sh'))]).returncode, 0)
 
 

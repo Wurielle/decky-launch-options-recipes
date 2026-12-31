@@ -106,6 +106,7 @@ const launchOptions: LaunchOption[] = [
 const recipe = {
     id: 'mangohud',
     "name": "MangoHud",
+    environments: ['linux', 'decky'],
     launchOptions,
     environmentVariableMerges: [
         {id: 'mangohud-config', name: 'MANGOHUD_CONFIG', delimiter: ','},

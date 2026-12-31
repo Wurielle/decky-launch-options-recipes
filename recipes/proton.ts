@@ -3,6 +3,7 @@ import type { Recipe } from './shared/types.js'
 const recipe = {
     id: 'proton',
     "name": "Proton",
+    environments: ['linux', 'decky'],
     "launchOptions": [
         {
             "id": "proton-log",

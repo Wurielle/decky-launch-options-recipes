@@ -65,41 +65,79 @@ legacy recipe compatibility, branch handling, and reproducible output.
 
 Here's what the generated recipes look like:
 
+The following excerpt shows the OptiScaler action dropdown, two of its
+upscaler choices, and the complete Lossless Scaling recipe.
+
 ```json
 [
   {
     "id": "optiscaler",
     "name": "OptiScaler",
+    "environments": [
+      "linux",
+      "decky"
+    ],
     "launchOptions": [
       {
         "id": "optiscaler",
-        "group": "OptiScaler",
+        "group": "",
+        "name": "OptiScaler",
+        "on": "",
+        "off": "",
+        "enableGlobally": false,
+        "valueId": "optiscaler",
+        "valueName": "None",
+        "fallbackValue": true
+      },
+      {
+        "id": "optiscaler-install",
+        "group": "",
         "name": "OptiScaler",
         "on": "~/fgmod/fgmod %command%",
-        "off": "~/fgmod/fgmod-uninstaller.sh %command%",
-        "enableGlobally": false
+        "off": "",
+        "enableGlobally": false,
+        "valueId": "optiscaler",
+        "valueName": "Install"
       },
       {
-        "id": "optiscaler-dx11-upscaler",
-        "group": "OptiScaler",
-        "name": "OptiScaler Dx11 FSR4",
-        "on": "OptiScaler_Upscalers_Dx11Upscaler=fsr31_12",
+        "id": "optiscaler-uninstall",
+        "group": "",
+        "name": "OptiScaler",
+        "on": "~/fgmod/fgmod-uninstaller.sh %command%",
         "off": "",
-        "enableGlobally": true
+        "enableGlobally": false,
+        "valueId": "optiscaler",
+        "valueName": "Uninstall"
       },
       {
-        "id": "optiscaler-dx12-upscaler",
+        "id": "optiscaler-upscaler-dx11-ffx-12",
         "group": "OptiScaler",
-        "name": "OptiScaler Dx12 FSR4",
-        "on": "OptiScaler_Upscalers_Dx12Upscaler=fsr31",
+        "name": "OptiScaler Upscaler (Dx11)",
+        "on": "OptiScaler_Upscalers_Dx11Upscaler=\"fsr31_12\"",
         "off": "",
-        "enableGlobally": true
+        "enableGlobally": false,
+        "valueId": "optiscaler-upscaler-dx11",
+        "valueName": "FidelityFX / FSR4"
+      },
+      {
+        "id": "optiscaler-upscaler-dx12-ffx",
+        "group": "OptiScaler",
+        "name": "OptiScaler Upscaler (Dx12)",
+        "on": "OptiScaler_Upscalers_Dx12Upscaler=\"fsr31\"",
+        "off": "",
+        "enableGlobally": false,
+        "valueId": "optiscaler-upscaler-dx12",
+        "valueName": "FidelityFX / FSR4"
       }
     ]
   },
   {
     "id": "lossless-scaling",
     "name": "Lossless Scaling",
+    "environments": [
+      "linux",
+      "decky"
+    ],
     "launchOptions": [
       {
         "id": "lossless-scaling",
@@ -114,6 +152,53 @@ Here's what the generated recipes look like:
 ```
 
 Where the collection is an array of recipes containing an array of launch options.
+
+## Supported recipe environments
+
+Add an optional `environments` array alongside each recipe's `id`, `name` and
+`launchOptions`. This example supports Windows and Linux in both the desktop
+app and the Decky plugin.
+
+```json
+[
+  {
+    "id": "example-tool",
+    "name": "Example Tool",
+    "environments": ["windows", "linux", "decky"],
+    "launchOptions": [
+      {
+        "id": "example-tool-overlay",
+        "name": "Show overlay",
+        "on": "EXAMPLE_OVERLAY=1",
+        "off": "",
+        "enableGlobally": false
+      }
+    ]
+  }
+]
+```
+
+Desktop checks for its operating system (`windows` or `linux`). The Decky
+plugin requires both the operating system and `decky`. A Steam Deck can run
+either OS. If the plugin cannot identify the OS, it shows only legacy recipes
+that omit the field. Filtering leaves saved launch options and local profiles intact.
+
+| `environments` | Desktop | Decky |
+| --- | --- | --- |
+| Omitted (legacy) | All | All |
+| `["linux"]` | Linux | None |
+| `["windows", "linux"]` | Windows and Linux | None |
+| `["linux", "decky"]` | Linux | Linux |
+| `["windows", "decky"]` | Windows | Windows |
+| `["windows", "linux", "decky"]` | Windows and Linux | Windows and Linux |
+| `["decky"]` or `[]` | None | None |
+
+Use lowercase letters and digits with optional single hyphens between words.
+Clients match IDs exactly and ignore unknown valid IDs, so a future host can
+appear alongside a supported one. A malformed field such as `"decky"` or
+`["linux", "decky", null]` excludes only that recipe when reading a catalog. The build
+reports invalid declarations in source before replacing the generated files.
+Keep the full array in `recipes.json` so all hosts can use the same catalog.
 
 I reserve the right to update the recipes at any time for my own testing. I recommend cloning this repo or adding the
 example above to a gist and point the recipes source to it inside the plugin.
@@ -134,6 +219,75 @@ I welcome contributions!
 If you want to create a recipe, add either `recipes/<my-recipe-name>.ts` or `recipes/<my-recipe-name>/index.ts`. Export a
 single object that satisfies the `Recipe` type. Use the directory form when the recipe has supporting files such as
 scripts.
+
+### Python recipe scripts
+
+Write each command in `recipes/<recipe-name>/actions/<script-name>.py`. Define
+`action(args, log_path)` and return an integer exit status or `None` for success.
+The runner passes the game installation directory as the first argument. It can
+be empty, so validate it before using it as a path. The optional log path is for
+background tasks that outlive the command. Regular output and errors are logged
+automatically, with the newest ten logs kept per command.
+
+Use `actions/common.py` for code shared between a recipe's actions. Commands that
+load a verified multi-file bundle use `actions/bundle.py`, `actions/source.json`
+and a recipe-local `scripts/update-source-hashes.py` generator. Its runtime pin
+can differ from the catalog revision. Follow the recipe's instructions when
+changing those pinned modules.
+
+`pnpm recipes:build` runs `pnpm scripts:build` automatically before compiling
+the recipes and generating the catalogs. Run `pnpm scripts:build` on its own
+to refresh only the scripts. On push, GitHub Actions commits any new or changed
+entrypoints and updated download manifests before pinning the catalogs to that
+commit. Pull request builds validate the generated files without pushing.
+
+Use `pnpm scripts:build --verify-pins` to run the publication check locally.
+It requires the pinned commits in Git history and compares each generated
+manifest and its runtime hashes with the exact blobs at that revision.
+An ordinary script build still supports preparing a new bundle offline.
+Commit the runtime and manifest first, then repin `actions/source.json` and
+commit the regenerated commands. Push both commits together so the workflow
+can verify the pins before publishing.
+
+- `scripts/<script-name>.py` is a standalone Python command. A runner can
+  download this file alone and run it with `python3 -I -B`.
+- `scripts/<script-name>.sh` is the Linux compatibility file. The installed
+  launcher fetches just one shell file, so the generator includes the same
+  Python source verbatim after a Steam environment cleanup step. This keeps
+  pinned commands usable offline with a warm cache.
+
+Use `pnpm test:scripts` to check regeneration and run every Python entrypoint
+with `--help`. Linux also exercises each Bash adapter. To inspect an individual
+command without launching the game, run
+
+```sh
+python3 -I -B recipes/<recipe-name>/scripts/<script-name>.py --help
+```
+
+The Python command runs in a separate process and exits before the runner
+continues the game. Individual commands may require platform-specific host tools.
+
+### Windows recipe commands
+
+DLO can fetch the pinned `recipes/<recipe-name>/scripts/<script-name>.py`
+directly. Pass the installation directory as a single argument to embedded
+CPython 3.14. For example, in PowerShell, with the paths in variables, run
+
+```powershell
+& $pythonExe -IB $scriptPath $gameDirectory
+```
+
+Use the Python file alone for the entrypoint. Bundled commands still verify
+and cache their own pinned dependencies. They use Windows curl for HTTPS.
+Logs are UTF-8 under `%USERPROFILE%\.dlor\logs\<recipe-name>\<script-name>`.
+Linux-only actions report a skip on Windows and exit successfully.
+
+For development, a Windows checkout must exclude the literal wildcard
+directory under `presets/steam`. The catalog builder does not read presets.
+Set `$env:PYTHON` to the full path of the embedded `python.exe` if it is
+outside PATH. Run `pnpm scripts:build` and `pnpm test:scripts` from the root.
+The Windows checks use temporary profiles, local bundle snapshots and
+synthetic directories to exercise no-ops and expected refusals offline.
 
 ### Recipe tests
 
@@ -158,8 +312,8 @@ hosted in the same repository as `recipes.json`. Use it in launch options:
 ~/.dlor/run <recipe-name> <script-name> [commit-sha] -- %command%
 ```
 
-The script lives at `recipes/<recipe-name>/scripts/<script-name>.sh`; omit `.sh`
-from the command. A full commit SHA pins the version and enables command caching
+The Linux launcher downloads `recipes/<recipe-name>/scripts/<script-name>.sh`.
+Omit the extension from the command. A full commit SHA pins the version and enables command caching
 under `~/.dlor/cache/commands/`. Cache keys include the exact repository, full SHA,
 recipe, and script. Warm pinned commands run without a network request, including
 offline. Before execution the runner checks SHA-256 on a private copy; missing or
@@ -222,6 +376,6 @@ the matching environment variable and fails when a required variable is missing.
 
 The GitHub workflow provides the source repository owner, repository name, and commit as
 `RECIPE_REPOSITORY_OWNER`, `RECIPE_REPOSITORY_NAME`, and `RECIPE_COMMIT_SHA`. This allows recipes to reference files
-from the exact repository revision that generated `recipes.json`. Pull requests generate the file for validation; the
-push workflow commits both generated catalogs because their contents depend on the source commit SHA.
+from the exact repository revision containing the generated scripts. The workflow
+pushes the script and catalog commits together after validation.
 `RECIPE_BRANCH` supplies the source branch recorded in `store.json`.

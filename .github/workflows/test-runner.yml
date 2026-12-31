@@ -9,11 +9,9 @@ on:
       - 'scripts/runner_test_support.py'
       - 'scripts/test-log-retention.py'
       - 'scripts/script_logging_test_support.py'
-      - 'recipes/reframework/**'
-      - 'recipes/optiscaler/**'
-      - 'recipes/dlor-optiscaler/scripts/**'
+      - 'scripts/test-recipe-scripts.py'
+      - 'recipes/**'
       - 'recipes.json'
-      - 'recipes/non-steam/**'
       - '.github/workflows/test-runner.yml'
   push:
     branches: [dev]
@@ -24,11 +22,9 @@ on:
       - 'scripts/runner_test_support.py'
       - 'scripts/test-log-retention.py'
       - 'scripts/script_logging_test_support.py'
-      - 'recipes/reframework/**'
-      - 'recipes/optiscaler/**'
-      - 'recipes/dlor-optiscaler/scripts/**'
+      - 'scripts/test-recipe-scripts.py'
+      - 'recipes/**'
       - 'recipes.json'
-      - 'recipes/non-steam/**'
       - '.github/workflows/test-runner.yml'
 
 permissions:
@@ -40,19 +36,27 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: Generate recipe scripts for runner tests
+        run: python3 -I -B recipes/shared/build_scripts.py
       - name: Check Bash syntax
         run: bash -n defaults/dlor-run.sh
       - name: Verify OptiScaler scripts use the upstream bundle
         if: github.repository == 'Wurielle/decky-launch-options-recipes'
         run: |
           python3 -I -B recipes/dlor-optiscaler/scripts/update-source-hashes.py --source-repository "$GITHUB_REPOSITORY"
-          git diff --exit-code -- recipes/dlor-optiscaler/scripts recipes/optiscaler/scripts/update-nightly.sh
+          git diff --exit-code -- recipes/dlor-optiscaler/actions/source.json recipes/dlor-optiscaler/scripts recipes/optiscaler/scripts/update-nightly.{py,sh}
       - name: Test installed runner and command cache
         run: python3 scripts/test-runner.py -v
       - name: Test log retention
         run: python3 scripts/test-log-retention.py -v
       - name: Test REFramework logging and launch continuation
-        run: python3 -I -B -m unittest discover -s recipes/reframework/tests -p test_logging.py -v
+        run: python3 -I -B -m unittest discover -s recipes/reframework/tests -v
+      - name: Test bundle cancellation and snapshot checks offline
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          python3 -I -B -m unittest discover -s recipes/dlor-optiscaler/tests -p test_launcher.py -k cancels_only -k rechecks_readonly_manifest -v
+          python3 -I -B -m unittest discover -s recipes/anr-framegen/tests -p test_bootstrap.py -k direct_loader_termination -v
       - name: Test OptiScaler logging and launch continuation
         run: python3 -I -B -m unittest discover -s recipes/optiscaler/tests -p test_logging.py -v
       - name: Test Non-Steam window helper

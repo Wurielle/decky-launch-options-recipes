@@ -53,7 +53,8 @@ def update_optiscaler_config(file_path):
         with os.fdopen(descriptor, "wb") as output:
             output.write(updated)
             output.flush()
-            os.fchmod(output.fileno(), stat.S_IMODE(path.stat().st_mode))
+            if os.name == 'posix':
+                os.fchmod(output.fileno(), stat.S_IMODE(path.stat().st_mode))
             os.fsync(output.fileno())
         os.replace(temporary, path)
     finally:
@@ -98,6 +99,14 @@ def resolve_overrides(data, environ=None):
     for section, key in indexed:
         if occurrences[key] == 1:
             candidates.setdefault(key, set()).add(((section, key), 1))
+    if os.name == 'nt' and environ is os.environ:
+        # Windows folds environment names. In particular, the system PATH
+        # must never become the bare [Plugins] Path override.
+        folded = {}
+        for name, choices in candidates.items():
+            if name.upper() != "PATH":
+                folded.setdefault(name.upper(), set()).update(choices)
+        candidates = folded
     selected = {}
     for name, choices in candidates.items():
         if name not in environ:

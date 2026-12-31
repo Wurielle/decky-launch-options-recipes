@@ -3,7 +3,7 @@
 import hashlib
 import copy
 import io
-import fcntl
+import errno
 import stat
 import tempfile
 import json
@@ -14,11 +14,29 @@ import re
 import signal
 import subprocess
 import sys
+import time
 import zipfile
 
 
 class Refusal(RuntimeError):
     """Unsafe or ambiguous installation; leave the game alone."""
+
+
+def _windows_lock(fd):
+    import msvcrt
+    # LK_LOCK stops after ten attempts. Allow a download and extraction to finish.
+    deadline = time.monotonic() + 30 * 60
+    while True:
+        try:
+            return msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            # The CRT reports a conflicting byte-range lock as EACCES.
+            if error.errno != errno.EACCES or getattr(error, 'winerror', None) not in (None, 33):
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('Timed out waiting for Windows file lock') from error
+            time.sleep(min(0.25, remaining))
 
 
 def digest(data):
@@ -124,12 +142,17 @@ def restore_owned_config(current, state):
     return restore_config(current, decoded(state['original']))
 
 
+def linked(path):
+    return path.is_symlink() or (os.name == 'nt' and path.is_junction())
+
+
 def safe_path(root, relative=''):
     """Windows case-aware containment without resolving controlled symlinks."""
     root = Path(root)
     current = root
     for part in Path(relative).parts:
-        if part in ('.', '..') or '/' in part or '\\' in part or ':' in part or part.endswith((' ', '.')):
+        if (part in ('.', '..') or '/' in part or '\\' in part or ':' in part or part.endswith((' ', '.'))
+                or (os.name == 'nt' and os.path.isreserved(part))):
             raise Refusal('unsafe relative path')
         if current.exists():
             matches = [p for p in current.iterdir() if p.name.casefold() == part.casefold()]
@@ -138,9 +161,9 @@ def safe_path(root, relative=''):
             current = matches[0] if matches else current / part
         else:
             current = current / part
-        if current.is_symlink():
+        if linked(current):
             raise Refusal('symlink target')
-    if current.is_symlink():
+    if linked(current):
         raise Refusal('symlink target')
     return current
 
@@ -154,16 +177,16 @@ def private_dir(home, relative):
         except FileExistsError:
             pass
         stat = current.stat()
-        if not current.is_dir() or stat.st_uid != os.getuid() or stat.st_mode & 0o022:
+        if not current.is_dir() or (os.name == 'posix' and (stat.st_uid != os.getuid() or stat.st_mode & 0o022)):
             raise Refusal('unsafe user cache directory')
-    if current.stat().st_mode & 0o077:
+    if os.name == 'posix' and current.stat().st_mode & 0o077:
         raise Refusal('state cache must be private')
     return current
 
 
 def scan(root):
     for path in (root, *root.parents):
-        if path.is_symlink():
+        if linked(path):
             raise Refusal('symlink game path')
     if not root.is_dir():
         raise Refusal('game directory missing')
@@ -174,7 +197,7 @@ def scan(root):
             raise Refusal('case collision in game tree')
         for name in names:
             path = Path(directory) / name
-            if path.is_symlink():
+            if linked(path):
                 raise Refusal('symlink in game tree')
             if name.casefold() == 'optiscaler.ini' and path.is_file():
                 anchors.append(path)
@@ -190,6 +213,9 @@ def library_root(root, ini):
         selected = safe_path(ini.parent, 'OptiScaler')
     else:
         value = value.replace('\\', '/')
+        if os.name == 'nt' and Path(value).is_absolute():
+            selected = safe_path(root, Path(value).relative_to(root))
+            return selected if selected.is_dir() else ini.parent
         if value[:3].casefold() == 'z:/':
             value = value[2:]
         if ':' in value or '..' in value.split('/'):
@@ -214,6 +240,8 @@ def decoded(data):
 
 
 def sync_dir(path):
+    if os.name == 'nt':
+        return  # Windows supports fsync on the temporary file, not directory descriptors.
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         os.fsync(fd)
@@ -227,7 +255,8 @@ def atomic(path, data, mode=0o600):
     try:
         with os.fdopen(fd, 'wb') as stream:
             stream.write(data)
-            os.fchmod(stream.fileno(), mode & 0o777)
+            if os.name == 'posix':
+                os.fchmod(stream.fileno(), mode & 0o777)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
@@ -235,6 +264,12 @@ def atomic(path, data, mode=0o600):
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def file_mode(path):
+    mode = stat.S_IMODE(path.stat().st_mode)
+    # Windows reports writable files as 0666. Keep read-only edits distinct.
+    return 0o644 if os.name == 'nt' and mode & stat.S_IWRITE else mode
 
 
 def file_bytes(path):
@@ -298,18 +333,22 @@ class Engine:
         os.close(fd)
         child = None
         try:
-            child = subprocess.Popen(['curl', '-fL', '--silent', '--show-error', '--connect-timeout', '15',
+            curl = str(Path(os.environ['SystemRoot']) / 'System32/curl.exe') if os.name == 'nt' else 'curl'
+            child = subprocess.Popen([curl, '-fL', '--silent', '--show-error', '--connect-timeout', '15',
                                       '--max-time', '180', '--max-filesize', str(desc['size']),
                                       '--proto', '=https', '--proto-redir', '=https', '--max-redirs', '5',
                                       '--tlsv1.2', '-o', temporary, desc['url']],
-                                     stdin=subprocess.DEVNULL, close_fds=True, start_new_session=True)
+                                     stdin=subprocess.DEVNULL, close_fds=True, start_new_session=os.name == 'posix')
             if child.wait(timeout=190) != 0:
                 raise Refusal('addon download failed')
             with open(temporary, 'rb') as stream:
                 return stream.read(desc['size'] + 1)
         finally:
             if child is not None and child.poll() is None:
-                os.killpg(child.pid, signal.SIGKILL)
+                if os.name == 'nt':
+                    child.kill()
+                else:
+                    os.killpg(child.pid, signal.SIGKILL)
                 child.wait()
             os.unlink(temporary)
 
@@ -430,7 +469,7 @@ class Engine:
             if path != ini:
                 if (before is not None and before_mode != 0o644) or (after is not None and operation['mode'] != 0o644):
                     raise Refusal('pending payload permission policy mismatch')
-                current_mode = stat.S_IMODE(path.stat().st_mode) if current is not None else None
+                current_mode = file_mode(path) if current is not None else None
                 if (current, current_mode) not in ((before, before_mode), (after, operation['mode'] if after is not None else None)):
                     raise Refusal('foreign edit conflicts with pending transaction')
             if current not in (before, after):
@@ -443,7 +482,7 @@ class Engine:
         for index, (operation, path, current, after) in enumerate(operations):
             path = safe_path(root, operation['path'])
             current = file_bytes(path)
-            current_mode = stat.S_IMODE(path.stat().st_mode) if current is not None else None
+            current_mode = file_mode(path) if current is not None else None
             if path != ini and (current, current_mode) not in (
                     (decoded(operation['before']), operation['before_mode']),
                     (after, operation['mode'] if after is not None else None)):
@@ -470,7 +509,7 @@ class Engine:
                     path.rmdir()
                     sync_dir(path.parent)
                 except OSError as error:
-                    if error.errno not in (39, 17):  # ENOTEMPTY/EEXIST preserve user additions
+                    if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
                         raise
         atomic(state_path, json.dumps(plan['state'], sort_keys=True).encode())
         pending_path.unlink()
@@ -488,9 +527,13 @@ class Engine:
         state_path = safe_path(self.cache, key + '.json')
         pending_path = safe_path(self.cache, key + '.pending.json')
         lock_path = safe_path(self.cache, key + '.lock')
-        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, 'a') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        with os.fdopen(fd, 'r+b') as lock:
+            if os.name == 'nt':
+                _windows_lock(fd)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX)
             scan(root)
             raw = file_bytes(pending_path)
             if raw is not None:
@@ -514,7 +557,7 @@ class Engine:
                 before = file_bytes(path)
                 if before != after:
                     operations.append({'path': str(path.relative_to(root)), 'before': encoded(before),
-                                       'before_mode': stat.S_IMODE(path.stat().st_mode) if before is not None else None,
+                                       'before_mode': file_mode(path) if before is not None else None,
                                        'after': encoded(after), 'mode': mode})
             if action == 'uninstall':
                 assert state is not None
@@ -524,7 +567,7 @@ class Engine:
                 for name, expected in state['files'].items():
                     path = safe_path(dest, name)
                     content = file_bytes(path)
-                    if content is not None and digest(content) == expected and stat.S_IMODE(path.stat().st_mode) == 0o644:
+                    if content is not None and digest(content) == expected and file_mode(path) == 0o644:
                         change(path, None)
                     elif content is not None:
                         print('ANR FG: retaining modified owned file:', repr(str(path.relative_to(root))))
@@ -539,7 +582,7 @@ class Engine:
                     if state and name not in state['files'] and before is not None:
                         raise Refusal('foreign file collides with addon update')
                     if before is None or (state and digest(before) == state['files'].get(name)
-                                          and stat.S_IMODE(path.stat().st_mode) == 0o644):
+                                          and file_mode(path) == 0o644):
                         change(path, content)
                         files[name] = digest(content)
                 if state is None:
@@ -606,7 +649,7 @@ def main():
     manifest = json.loads(raw)
     if manifest.get('schema') != 1 or digest(Path(__file__).read_bytes()) != manifest['runtime']['loader.py']:
         raise Refusal('runtime authentication failed')
-    Engine(os.environ['HOME'], manifest).run(sys.argv[1], sys.argv[2])
+    Engine(Path.home(), manifest).run(sys.argv[1], sys.argv[2])
 
 
 if __name__ == '__main__':
@@ -614,6 +657,8 @@ if __name__ == '__main__':
         raise SystemExit(128 + number)
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
+    if hasattr(signal, 'SIGHUP'):
+        signal.signal(signal.SIGHUP, interrupted)
     try:
         main()
     except Exception as error:

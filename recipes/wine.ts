@@ -85,6 +85,7 @@ const launchOptions: LaunchOption[] = recommendedDlls.flatMap((dll) => {
 const recipe = {
     id: 'wine',
     "name": "Wine",
+    environments: ['linux', 'decky'],
     launchOptions,
     environmentVariableMerges: [wineDllOverridesMerge],
 } satisfies Recipe

@@ -26,6 +26,98 @@ function loadSource(path, globals = {}, modules = {}) {
 const {createRecipesStore, defaultRecipesSource, recipesStorageKey} = loadSource('recipes-store.ts')
 const customSource = 'https://raw.githubusercontent.com/example/recipes/refs/heads/feature/test/recipes.json'
 
+function deckyOS(globals) {
+    return loadSource('decky-os.ts', {setTimeout, clearTimeout, ...globals})
+}
+
+function steamHost(value) {
+    return {SteamClient: {System: {GetOSType: async () => value}}}
+}
+
+test('Decky uses Steam OS ranges even when CEF reports another platform', async () => {
+    for (const [expected, values] of [
+        ['windows', [0, 16, 20]],
+        ['linux', [-203, -184, -182]],
+        [undefined, [-600, -500, -204, -181, -102, -71, -1, 21, 1.5, '0', null]],
+    ]) {
+        for (const value of values) {
+            const navigator = {platform: expected === 'linux' ? 'Win32' : 'Linux x86_64'}
+            assert.equal(await deckyOS({...steamHost(value), navigator}).detectDeckyOS(), expected, String(value))
+        }
+    }
+})
+
+test('Decky falls back to CEF for missing, failed or stalled Steam bridges', async () => {
+    for (const [navigator, expected] of [
+        [{userAgentData: {platform: 'Windows'}, platform: 'Linux x86_64'}, 'windows'],
+        [{userAgentData: {platform: 'Linux'}, platform: 'Win32'}, 'linux'],
+        [{userAgentData: {platform: 'Android'}, platform: 'Linux armv8l'}, undefined],
+        [{platform: 'Win32'}, 'windows'],
+        [{platform: 'Win64'}, 'windows'],
+        [{platform: 'Linux x86_64'}, 'linux'],
+        [{platform: 'MacIntel'}, undefined],
+        [{get platform() { throw new Error('denied') }}, undefined],
+        [undefined, undefined],
+    ]) {
+        assert.equal(await deckyOS({navigator}).detectDeckyOS(), expected)
+    }
+    for (const GetOSType of [() => { throw new Error('denied') }, async () => { throw new Error('unavailable') }]) {
+        const host = deckyOS({SteamClient: {System: {GetOSType}}, navigator: {platform: 'Win32'}})
+        assert.equal(await host.detectDeckyOS(), 'windows')
+    }
+    let timeout
+    const stalled = deckyOS({
+        SteamClient: {System: {GetOSType: () => new Promise(() => {})}},
+        navigator: {platform: 'Linux x86_64'},
+        setTimeout: (callback, delay) => {
+            timeout = delay
+            return setTimeout(callback, 1)
+        },
+    })
+    assert.equal(await stalled.detectDeckyOS(), 'linux')
+    assert.ok(timeout > 0 && timeout <= 1000)
+})
+
+function fetchDeckyRecipes(catalog, globals) {
+    const {useGetRecipesQuery} = loadSource('query.ts', {
+        fetch: async () => ({json: async () => catalog}),
+    }, {
+        '@tanstack/react-query': {QueryClient: class {}, useQuery: ({queryFn}) => queryFn()},
+        '../recipes/shared/environments': loadSource('../recipes/shared/environments.ts'),
+        './decky-os': deckyOS(globals),
+    })
+    return useGetRecipesQuery(customSource)
+}
+
+test('Decky requires both plugin and OS tags, preserving legacy recipes and the source', async () => {
+    const legacy = {name: 'Legacy', launchOptions: [{id: 'legacy'}]}
+    const windows = {name: 'Windows', launchOptions: [], environments: ['windows', 'decky']}
+    const linux = {name: 'Linux', launchOptions: [], environments: ['decky', 'linux']}
+    const shared = {name: 'Shared', launchOptions: [], environments: ['future-host', 'decky', 'windows', 'linux']}
+    const hidden = [[], ['decky'], ['windows'], ['linux'], ['windows', 'linux'], ['future-host', 'decky'],
+        'decky', null, false, {}, ['decky', 'windows', false], ['decky', 'linux', ''],
+        ['decky', ' linux'], ['Decky', 'linux'], ['decky', 'linux', 'bad id']]
+        .map(environments => ({name: 'Hidden', launchOptions: [], environments}))
+    const catalog = [legacy, null, ...hidden, windows, linux, shared]
+    const original = structuredClone(catalog)
+    assert.deepEqual(await fetchDeckyRecipes(catalog, steamHost(20)), [legacy, windows, shared])
+    assert.deepEqual(await fetchDeckyRecipes(catalog, steamHost(-203)), [legacy, linux, shared])
+    assert.deepEqual(await fetchDeckyRecipes(catalog, steamHost(-1)), [legacy])
+    assert.deepEqual(await fetchDeckyRecipes(catalog), [legacy])
+    assert.deepEqual(await fetchDeckyRecipes(hidden, steamHost(-182)), [])
+    assert.deepEqual(catalog, original)
+})
+
+test('published catalog requires Decky and the matching OS on each host', async () => {
+    const catalog = JSON.parse(readFileSync(new URL('../recipes.json', import.meta.url), 'utf8'))
+    for (const [os, value] of [['windows', 0], ['linux', -182]]) {
+        const visible = await fetchDeckyRecipes(catalog, steamHost(value))
+        assert.deepEqual(visible, catalog.filter(recipe =>
+            !('environments' in recipe) || ['decky', os].every(tag => recipe.environments.includes(tag))))
+        assert.equal(visible.some(recipe => recipe.id === 'decky-launch-options'), os === 'linux')
+    }
+})
+
 function storage(initial) {
     const values = new Map(initial === undefined ? [] : [[recipesStorageKey, initial]])
     return {

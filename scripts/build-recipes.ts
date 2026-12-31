@@ -4,6 +4,7 @@ import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
 import type {Recipe, Store} from '../recipes/shared/types.js';
+import {isEnvironmentList} from '../recipes/shared/environments.js';
 import storeMetadata from '../store.config.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -113,7 +114,11 @@ async function loadRecipes(): Promise<Recipe[]> {
       const moduleUrl = pathToFileURL(path.join(compiledRecipesDir, modulePath)).href;
       const module = await import(moduleUrl);
 
-      return resolveEnvironmentPlaceholders(module.default, modulePath) as Recipe;
+      const recipe = resolveEnvironmentPlaceholders(module.default, modulePath) as Recipe;
+      if ('environments' in recipe && !isEnvironmentList(recipe.environments)) {
+        throw new Error(`Recipe "${modulePath}" must declare environments as an array of lowercase host IDs.`);
+      }
+      return recipe;
     }),
   );
 }

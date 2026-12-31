@@ -2,6 +2,10 @@
   {
     "id": "optiscaler",
     "name": "OptiScaler",
+    "environments": [
+      "linux",
+      "decky"
+    ],
     "launchOptions": [
       {
         "id": "optiscaler",
@@ -38,7 +42,7 @@
         "id": "optiscaler-nightly-upgrade",
         "group": "OptiScaler",
         "name": "OptiScaler Nightly Upgrade",
-        "on": "~/.dlor/run optiscaler update-nightly cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "~/.dlor/run optiscaler update-nightly cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "priority": -1
@@ -923,6 +927,10 @@
   {
     "id": "lossless-scaling",
     "name": "Lossless Scaling",
+    "environments": [
+      "linux",
+      "decky"
+    ],
     "launchOptions": [
       {
         "id": "lossless-scaling",
@@ -936,6 +944,10 @@
   {
     "id": "mangohud",
     "name": "MangoHud",
+    "environments": [
+      "linux",
+      "decky"
+    ],
     "launchOptions": [
       {
         "id": "mangohud",
@@ -1169,6 +1181,10 @@
   {
     "id": "proton",
     "name": "Proton",
+    "environments": [
+      "linux",
+      "decky"
+    ],
     "launchOptions": [
       {
         "id": "proton-log",
@@ -1379,6 +1395,10 @@
   {
     "id": "wine",
     "name": "Wine",
+    "environments": [
+      "linux",
+      "decky"
+    ],
     "launchOptions": [
       {
         "id": "wine-dll-override-winhttp-none",
@@ -2795,6 +2815,11 @@
   {
     "id": "reframework",
     "name": "REFramework",
+    "environments": [
+      "windows",
+      "linux",
+      "decky"
+    ],
     "launchOptions": [
       {
         "id": "reframework-none",
@@ -2811,7 +2836,7 @@
         "id": "reframework-install-update",
         "group": "REFramework",
         "name": "REFramework",
-        "on": "WINEDLLOVERRIDES=\"dinput8.dll=n,b\" ~/.dlor/run reframework update cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "WINEDLLOVERRIDES=\"dinput8.dll=n,b\" ~/.dlor/run reframework update cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "reframework",
@@ -2821,7 +2846,7 @@
         "id": "reframework-uninstall",
         "group": "REFramework",
         "name": "REFramework",
-        "on": "~/.dlor/run reframework uninstall cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "~/.dlor/run reframework uninstall cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "reframework",
@@ -2839,6 +2864,11 @@
   {
     "id": "anr-framegen",
     "name": "OptiScaler FrameGen ANR",
+    "environments": [
+      "windows",
+      "linux",
+      "decky"
+    ],
     "launchOptions": [
       {
         "id": "optiscaler-framegen-anr-none",
@@ -2856,7 +2886,7 @@
         "id": "optiscaler-framegen-anr-install",
         "group": "OptiScaler",
         "name": "OptiScaler FrameGen ANR",
-        "on": "~/.dlor/run anr-framegen install cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "~/.dlor/run anr-framegen install cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "priority": -2,
@@ -2867,7 +2897,7 @@
         "id": "optiscaler-framegen-anr-uninstall",
         "group": "OptiScaler",
         "name": "OptiScaler FrameGen ANR",
-        "on": "~/.dlor/run anr-framegen uninstall cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "~/.dlor/run anr-framegen uninstall cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "priority": 1,
@@ -2879,6 +2909,10 @@
   {
     "id": "decky-launch-options",
     "name": "Decky Launch Options",
+    "environments": [
+      "linux",
+      "decky"
+    ],
     "launchOptions": [
       {
         "id": "decky-launch-options-auto-update-none",
@@ -2896,7 +2930,7 @@
         "id": "decky-launch-options-auto-update-regular",
         "group": "",
         "name": "Auto Update Decky Launch Options",
-        "on": "DLO_UPDATE_VARIANT=\"regular\" ~/.dlor/run decky-launch-options auto-update cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "DLO_UPDATE_VARIANT=\"regular\" ~/.dlor/run decky-launch-options auto-update cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "decky-launch-options-auto-update",
@@ -2907,7 +2941,7 @@
         "id": "decky-launch-options-auto-update-with-store",
         "group": "",
         "name": "Auto Update Decky Launch Options",
-        "on": "DLO_UPDATE_VARIANT=\"with-store\" ~/.dlor/run decky-launch-options auto-update cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "DLO_UPDATE_VARIANT=\"with-store\" ~/.dlor/run decky-launch-options auto-update cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "decky-launch-options-auto-update",
@@ -2919,6 +2953,11 @@
   {
     "id": "dlor-optiscaler",
     "name": "DLOR OptiScaler",
+    "environments": [
+      "windows",
+      "linux",
+      "decky"
+    ],
     "environmentVariableMerges": [
       {
         "id": "winedlloverrides",
@@ -2940,7 +2979,7 @@
       {
         "id": "dlor-optiscaler-install",
         "name": "DLOR OptiScaler",
-        "on": "export WINEDLLOVERRIDES=\"${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}${DLOR_OPTISCALER_PROXY:-dxgi}=n,b\" && SteamDeck=0 ~/.dlor/run dlor-optiscaler install cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "export WINEDLLOVERRIDES=\"${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}${DLOR_OPTISCALER_PROXY:-dxgi}=n,b\" && SteamDeck=0 ~/.dlor/run dlor-optiscaler install cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "dlor-optiscaler",
@@ -2949,7 +2988,7 @@
       {
         "id": "dlor-optiscaler-uninstall",
         "name": "DLOR OptiScaler",
-        "on": "~/.dlor/run dlor-optiscaler uninstall cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "~/.dlor/run dlor-optiscaler uninstall cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "dlor-optiscaler",
@@ -3143,7 +3182,7 @@
         "id": "dlor-optiscaler-nightly-upgrade",
         "group": "DLOR OptiScaler",
         "name": "OptiScaler Nightly Upgrade",
-        "on": "~/.dlor/run optiscaler update-nightly cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "~/.dlor/run optiscaler update-nightly cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "priority": -1
@@ -4808,7 +4847,7 @@
         "id": "dlor-optiscaler-framegen-anr-install",
         "group": "DLOR OptiScaler",
         "name": "OptiScaler FrameGen ANR",
-        "on": "~/.dlor/run anr-framegen install cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "~/.dlor/run anr-framegen install cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "priority": -2,
@@ -4819,7 +4858,7 @@
         "id": "dlor-optiscaler-framegen-anr-uninstall",
         "group": "DLOR OptiScaler",
         "name": "OptiScaler FrameGen ANR",
-        "on": "~/.dlor/run anr-framegen uninstall cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "~/.dlor/run anr-framegen uninstall cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "priority": 1,
@@ -4831,6 +4870,10 @@
   {
     "id": "non-steam",
     "name": "Non-Steam",
+    "environments": [
+      "linux",
+      "decky"
+    ],
     "launchOptions": [
       {
         "id": "non-steam-app-scaling-none",
@@ -4998,7 +5041,7 @@
         "id": "non-steam-app-size-fullscreen",
         "group": "Non-Steam",
         "name": "App Size",
-        "on": "DLOR_NON_STEAM_APP_SIZE=\"fullscreen\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "DLOR_NON_STEAM_APP_SIZE=\"fullscreen\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "non-steam-app-size",
@@ -5008,7 +5051,7 @@
         "id": "non-steam-app-size-windowed-1280x720",
         "group": "Non-Steam",
         "name": "App Size",
-        "on": "DLOR_NON_STEAM_APP_SIZE=\"1280x720\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "DLOR_NON_STEAM_APP_SIZE=\"1280x720\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "non-steam-app-size",
@@ -5018,7 +5061,7 @@
         "id": "non-steam-app-size-windowed-1280x800",
         "group": "Non-Steam",
         "name": "App Size",
-        "on": "DLOR_NON_STEAM_APP_SIZE=\"1280x800\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "DLOR_NON_STEAM_APP_SIZE=\"1280x800\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "non-steam-app-size",
@@ -5028,7 +5071,7 @@
         "id": "non-steam-app-size-windowed-1920x1080",
         "group": "Non-Steam",
         "name": "App Size",
-        "on": "DLOR_NON_STEAM_APP_SIZE=\"1920x1080\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "DLOR_NON_STEAM_APP_SIZE=\"1920x1080\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "non-steam-app-size",
@@ -5038,7 +5081,7 @@
         "id": "non-steam-app-size-windowed-1920x1200",
         "group": "Non-Steam",
         "name": "App Size",
-        "on": "DLOR_NON_STEAM_APP_SIZE=\"1920x1200\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "DLOR_NON_STEAM_APP_SIZE=\"1920x1200\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "non-steam-app-size",
@@ -5048,7 +5091,7 @@
         "id": "non-steam-app-size-windowed-2560x1440",
         "group": "Non-Steam",
         "name": "App Size",
-        "on": "DLOR_NON_STEAM_APP_SIZE=\"2560x1440\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "DLOR_NON_STEAM_APP_SIZE=\"2560x1440\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "non-steam-app-size",
@@ -5058,7 +5101,7 @@
         "id": "non-steam-app-size-windowed-2560x1600",
         "group": "Non-Steam",
         "name": "App Size",
-        "on": "DLOR_NON_STEAM_APP_SIZE=\"2560x1600\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "DLOR_NON_STEAM_APP_SIZE=\"2560x1600\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "non-steam-app-size",
@@ -5068,7 +5111,7 @@
         "id": "non-steam-app-size-windowed-3840x2160",
         "group": "Non-Steam",
         "name": "App Size",
-        "on": "DLOR_NON_STEAM_APP_SIZE=\"3840x2160\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cbc168ef1af11ba527c65f74f6f0054529e37c42 -- %command%",
+        "on": "DLOR_NON_STEAM_APP_SIZE=\"3840x2160\" GDK_BACKEND=\"x11\" QT_QPA_PLATFORM=\"xcb\" MOZ_ENABLE_WAYLAND=\"0\" ~/.dlor/run non-steam resize-window cf8916eb6bdac21d6e44507a245f6a98940a5878 -- %command%",
         "off": "",
         "enableGlobally": false,
         "valueId": "non-steam-app-size",

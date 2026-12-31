@@ -1,6 +1,8 @@
 """Offline DLO-only update, native installer, cache, and game handoff tests."""
 import base64
+import fcntl
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -23,9 +25,9 @@ install_runner = runpy.run_path(str(Path(__file__).resolve().parents[3] / 'scrip
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / 'recipes/decky-launch-options/scripts/auto-update.sh'
-updater = types.ModuleType('dlo_auto_update')
-exec(compile(SCRIPT.read_text().split("<<'PYTHON'\n", 1)[1].rsplit('\nPYTHON', 1)[0],
-             str(SCRIPT), 'exec'), updater.__dict__)
+spec = importlib.util.spec_from_file_location('updater', SCRIPT.with_suffix('.py'))
+updater = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(updater)
 REGULAR_ASSET = updater.ASSETS['regular']
 STORE_ASSET = updater.ASSETS['with-store']
 
@@ -261,7 +263,7 @@ class UpdateTests(unittest.TestCase):
     def test_concurrent_launch_does_not_connect_or_download(self):
         cache = updater.private_directory(self.home / 'cache')
         with (cache / 'update.lock').open('w') as lock:
-            updater.fcntl.flock(lock, updater.fcntl.LOCK_EX | updater.fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             with patch.dict(os.environ, DLO_UPDATE_CACHE_DIR=str(cache)), patch.object(updater, 'connect_frontend') as connect:
                 updater.main()
         connect.assert_not_called()
@@ -479,19 +481,14 @@ class LauncherTests(unittest.TestCase):
             curl.write_text('#!/usr/bin/env python3\nimport shutil,sys\n'
                             'shutil.copyfile(' + repr(str(SCRIPT)) + ',sys.argv[sys.argv.index("--output")+1])\n')
             curl.chmod(0o755)
-            python = binary / 'python3'
-            # A deterministic missing-CEF failure; the runner/downloader use the
-            # real Python via an explicit shebang to avoid launching anything.
-            curl.write_text(curl.read_text().replace('#!/usr/bin/env python3', '#!' + sys.executable))
-            python.write_text('#!/bin/bash\necho "fixture: CEF unavailable" >&2\nexit 7\n')
-            python.chmod(0o755)
+            # Invalid variants fail before touching CEF or the network.
             game = home / 'game with spaces.py'
             output = home / 'game-result.json'
             game.write_text('import json,os,sys\nfrom pathlib import Path\n'
                             'Path(sys.argv[1]).write_text(json.dumps({"args":sys.argv[2:],"env":os.environ["GAME_ONLY"]}))\n'
                             'sys.exit(23)\n')
             env = {**os.environ, 'HOME': str(home), 'PATH': str(binary) + ':' + os.environ['PATH'],
-                   'GAME_ONLY': 'original', 'STEAM_RUNTIME': '/fixture steam runtime',
+                   'GAME_ONLY': 'original', 'DLO_UPDATE_VARIANT': 'invalid', 'STEAM_RUNTIME': '/fixture steam runtime',
                    'SYSTEM_PATH': str(binary) + ':' + os.environ['PATH'], 'SYSTEM_LD_LIBRARY_PATH': ''}
             command = [str(home / '.dlor/run'), 'decky-launch-options', 'auto-update', 'a' * 40,
                        '--', sys.executable, str(game), str(output), 'space argument', 'quote"argument', '日本語']
@@ -500,23 +497,23 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(json.loads(output.read_text()), {'args': ['space argument', 'quote"argument', '日本語'], 'env': 'original'})
             logs = list((home / '.dlor/logs/decky-launch-options/auto-update').glob('*.log'))
             self.assertEqual(len(logs), 1)
-            self.assertIn('fixture: CEF unavailable', logs[0].read_text())
-            self.assertIn('exit status 7', logs[0].read_text())
+            self.assertIn('Unknown DLO update variant', logs[0].read_text())
+            self.assertIn('exit status 1', logs[0].read_text())
 
     def test_successful_helper_cleans_steam_environment_and_logs_both_streams(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
             binary = home / 'bin'
             binary.mkdir()
-            python = binary / 'python3'
-            python.write_text('#!/bin/bash\n'
-                              '[[ -z "${LD_PRELOAD-}" && -z "${STEAM_RUNTIME-}" && "$LD_LIBRARY_PATH" == /host-libraries ]] || exit 9\n'
-                              'echo helper-success\necho helper-diagnostic >&2\n')
-            python.chmod(0o755)
+            source = SCRIPT.read_text().replace('        main()', '''
+        assert not os.environ.get('LD_PRELOAD') and not os.environ.get('STEAM_RUNTIME')
+        assert os.environ.get('LD_LIBRARY_PATH') == '/host-libraries'
+        print('helper-success')
+        print('helper-diagnostic', file=sys.stderr)''')
             env = {**os.environ, 'HOME': str(home), 'PATH': os.environ['PATH'],
                    'SYSTEM_PATH': str(binary) + ':' + os.environ['PATH'], 'STEAM_RUNTIME': '/steam-runtime',
                    'SYSTEM_LD_LIBRARY_PATH': '/host-libraries', 'LD_LIBRARY_PATH': '/steam-libraries', 'LD_PRELOAD': ''}
-            result = subprocess.run(['bash', '-s'], input=SCRIPT.read_text(), env=env,
+            result = subprocess.run(['bash', '-s'], input=source, env=env,
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             log, = (home / '.dlor/logs/decky-launch-options/auto-update').glob('*.log')
@@ -532,16 +529,11 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('Usage:', result.stdout)
             self.assertIn('could not enable logging', result.stderr)
-            binary = home / 'bin'
-            binary.mkdir()
-            python = binary / 'python3'
-            python.write_text('#!/bin/bash\necho helper-ran\n')
-            python.chmod(0o755)
-            result = subprocess.run(['bash', '-s'], input=SCRIPT.read_text(),
-                                    env={**os.environ, 'HOME': str(home), 'PATH': str(binary) + ':' + os.environ['PATH']},
+            result = subprocess.run([sys.executable, '-I', '-B', str(SCRIPT.with_suffix('.py'))],
+                                    env={**os.environ, 'HOME': str(home), 'DLO_UPDATE_VARIANT': 'bad'},
                                     capture_output=True, text=True, timeout=10)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn('helper-ran', result.stdout)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('Unknown DLO update variant', result.stderr)
 
     def test_dropdown_round_trips_through_real_dlo_parser(self):
         compile_result = subprocess.run(['pnpm', 'exec', 'tsc', '-p', 'tsconfig.recipes.json'], cwd=ROOT,

@@ -1,0 +1,5 @@
+MANIFEST_VARIABLE = 'DLOR_ANR_MANIFEST'
+
+
+def action(args, log_path):
+    return run_bundle(args, OPERATION, BUNDLE_REPOSITORY, BUNDLE_REVISION, MANIFEST_SHA256)

@@ -6,7 +6,7 @@ and link-free; unrelated entries do not prevent discovery. The selected root
 itself may pass through Steam library symlinks and is resolved once per call.
 This is discovery over a stable tree, not an atomic filesystem-write guard.
 """
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PureWindowsPath
 import os
 import struct
 import re
@@ -129,7 +129,7 @@ def _safe(root: Path, relative: str, allow_missing: bool = True) -> Path:
             if len(matches) > 1:
                 raise DiscoveryError(f"Case-colliding path: {current / part}")
             current = matches[0] if matches else current / part
-            if current.is_symlink():
+            if current.is_symlink() or (os.name == "nt" and current.is_junction()):
                 raise DiscoveryError(f"Symlink inside game root: {current}")
             if not matches and not allow_missing:
                 raise DiscoveryError(f"Missing path: {current}")
@@ -164,7 +164,7 @@ def _files(root: Path) -> list[Path]:
                     if checked != path:
                         raise DiscoveryError(f"Unsafe candidate path: {path}")
                     files.append(checked)
-                elif not path.is_symlink() and path.is_dir():
+                elif not path.is_symlink() and not (os.name == "nt" and path.is_junction()) and path.is_dir():
                     pending.append(path)
         return files
     except OSError as error:
@@ -184,7 +184,7 @@ def _choose_ini(anchors: list[Path], directory: Path | None = None) -> Path | No
 
 def _under(boundary: Path, value: str) -> str | None:
     # Compare components, not casefolded string lengths (ß folds to two chars).
-    path = PurePosixPath(value.replace("\\", "/"))
+    path = Path(value.replace("\\", "/"))
     parts, prefix = path.parts, boundary.parts
     if (path.is_absolute() and len(parts) >= len(prefix)
             and all(a.casefold() == b.casefold() for a, b in zip(parts, prefix))):
@@ -194,7 +194,7 @@ def _under(boundary: Path, value: str) -> str | None:
 
 def _local_path(root: Path, value: str) -> Path:
     value = value.replace("\\", "/")
-    if value.startswith("/"):
+    if value.startswith("/") or Path(value).is_absolute():
         relative = _under(root, value)
         if relative is None:
             raise DiscoveryError(f"Path outside selected game root: {value}")
@@ -227,7 +227,7 @@ def _context_path(root: Path, value: str) -> Path | None:
     value = value.replace("\\", "/")
     if not value.casefold().endswith(".exe") or value.startswith("-"):
         return None
-    if value.startswith("/"):
+    if value.startswith("/") or Path(value).is_absolute():
         relative = _under(root, value)
         if relative is None:
             return None

@@ -9,8 +9,11 @@ on:
     branches:
       - '**'
     paths:
+      - '.github/scripts/commit-recipe-scripts.sh'
+      - '.github/workflows/validate-recipes.yml'
       - 'recipes/**'
       - 'scripts/build-recipes.ts'
+      - 'scripts/test-recipe-scripts.py'
       - 'scripts/test-store.mjs'
       - 'store.config.ts'
       - 'tsconfig.recipes.json'
@@ -23,6 +26,9 @@ permissions:
 jobs:
   build-recipes:
     runs-on: ubuntu-latest
+    env:
+      # Release preparation owns generated commits on release branches.
+      PUBLISH_RECIPES: ${{ github.event_name == 'push' && !contains(fromJSON('["main", "pre/rc", "beta", "alpha"]'), github.ref_name) }}
 
     steps:
       - name: Checkout code
@@ -30,6 +36,8 @@ jobs:
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Runtime pins refer to earlier commits, independent of the catalog SHA.
+          fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup pnpm
@@ -46,6 +54,24 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Commit generated recipe scripts before pinning the catalog
+        if: env.PUBLISH_RECIPES == 'true'
+        run: bash .github/scripts/commit-recipe-scripts.sh
+
+      - name: Check runtime pins on validation-only builds
+        if: env.PUBLISH_RECIPES != 'true'
+        run: pnpm scripts:build --verify-pins
+
+      - name: Build recipes.json and store.json
+        env:
+          RECIPE_REPOSITORY_OWNER: ${{ github.event.pull_request.head.repo.owner.login || github.repository_owner }}
+          RECIPE_REPOSITORY_NAME: ${{ github.event.pull_request.head.repo.name || github.event.repository.name }}
+          RECIPE_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+        run: RECIPE_COMMIT_SHA="$(git rev-parse HEAD)" pnpm recipes:build
+
+      - name: Verify standalone Python commands and Linux compatibility
+        run: pnpm test:scripts
+
       - name: Test store generation
         run: pnpm test:store
 
@@ -60,27 +86,13 @@ jobs:
           python3 -I -B -m unittest discover -s recipes/decky-launch-options/tests -v
           python3 scripts/test-log-retention.py
 
-      - name: Build recipes.json and store.json
-        env:
-          RECIPE_REPOSITORY_OWNER: ${{ github.event.pull_request.head.repo.owner.login || github.repository_owner }}
-          RECIPE_REPOSITORY_NAME: ${{ github.event.pull_request.head.repo.name || github.event.repository.name }}
-          RECIPE_COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RECIPE_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
-        run: pnpm recipes:build
-
-      - name: Commit and push generated catalogs
-        # Release preparation generates and commits these files itself.
-        if: >-
-          github.event_name == 'push' &&
-          !contains(fromJSON('["main", "pre/rc", "beta", "alpha"]'), github.ref_name)
+      - name: Commit catalogs and push generated scripts and catalogs
+        if: env.PUBLISH_RECIPES == 'true'
         run: |
-          if git diff --quiet -- recipes.json store.json; then
-            echo "Recipe catalogs are already up to date"
-            exit 0
-          fi
-
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
           git add recipes.json store.json
-          git commit -m "chore: rebuild recipe catalogs"
-          git push origin "HEAD:${GITHUB_REF}"
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: rebuild recipe catalogs"
+          fi
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            git push origin "HEAD:${GITHUB_REF}"
+          fi
