@@ -166,35 +166,59 @@ class Activation(fixtures.Fixture):
         self.assertEqual(self.ini.read_bytes(), original.replace(b'XeFG', b'FSRFG').replace(
             b'FGNvngxReplacement=auto', b'FGNvngxReplacement = Nukems').replace(b'X=1', b'X=2'))
 
-    def test_preset_conflicts_are_actionable_and_off_is_always_available(self):
+    def test_install_wins_over_all_framegen_aliases_without_changing_enabled(self):
         engine = self.synthetic_engine()
-        for field, value in (('OptiScaler_FrameGen_FGInput', 'dlssg'), ('FrameGen_FGOutput', 'xefg'),
-                             ('OptiScaler_FrameGen_FGNvngxReplacement', 'Nukems'),
-                             ('OptiScaler_FrameGen_DisableHudless', 'true'), ('FGInput', 'auto')):
-            with self.subTest(field=field), patch.dict(os.environ, {field: value}):
-                with self.assertRaisesRegex(fixtures.runtime().Refusal, 'Conflicting'):
+        saved = (b'[FrameGen]\nEnabled=false\nFGInput = DLSSG\nFGOutput = XeFG\n'
+                 b'FGNvngxReplacement = Nukems\nDisableHudless = true\n[Other]\nX=2\n')
+        for prefix in ('OptiScaler_FrameGen_', 'FrameGen_', ''):
+            choices = {prefix + 'FGInput': 'dlssg', prefix + 'FGOutput': 'xefg',
+                       prefix + 'FGNvngxReplacement': 'Nukems', prefix + 'DisableHudless': 'true'}
+            with self.subTest(prefix=prefix), patch.dict(os.environ, choices, clear=True):
+                self.ini.write_bytes(self.original)
+                engine.run('install', self.game)
+                self.assert_active()
+                self.assertNotIn(b'Enabled=', self.ini.read_bytes())
+                self.ini.write_bytes(saved)
+                for _ in range(2):
                     engine.run('install', self.game)
-                self.assertEqual(self.ini.read_bytes(), self.original)
-        self.assertFalse(self.fetches)
-        with patch.dict(os.environ, OptiScaler_FrameGen_FGOutput='auto', FrameGen_FGOutput='xefg'):
+                    self.assert_active()
+                    self.assertIn(b'Enabled=false', self.ini.read_bytes())
+                    self.assertIn(b'X=2', self.ini.read_bytes())
+                engine.run('uninstall', self.game)
+                self.assertEqual(self.ini.read_bytes(), saved)
+
+    def test_explicit_nofg_yields_to_anr_but_later_menu_edit_survives_off(self):
+        engine = self.synthetic_engine()
+        with patch.dict(os.environ, OptiScaler_FrameGen_FGOutput='nofg', FrameGen_FGOutput='xefg',
+                        FGInput='auto'):
             engine.run('install', self.game)
             self.assert_active()
-        with patch.dict(os.environ, OptiScaler_FrameGen_FGInput='dlssg', OptiScaler_FrameGen_FGOutput='xefg'):
-            with self.assertRaisesRegex(fixtures.runtime().Refusal, 'FGInput'):
-                engine.run('install', self.game)
-            engine.run('uninstall', self.game)
-        self.assertEqual(self.ini.read_bytes(), self.original)
-
-    def test_explicit_nofg_and_later_menu_edit_are_preserved(self):
-        engine = self.synthetic_engine()
-        with patch.dict(os.environ, OptiScaler_FrameGen_FGOutput='nofg'):
-            engine.run('install', self.game)
-            self.assertIn(b'FGOutput=nofg', self.ini.read_bytes())
-        engine.run('install', self.game)
-        self.assert_active()
         self.ini.write_bytes(self.ini.read_bytes().replace(b'FGOutput=auto', b'FGOutput = XeFG'))
         engine.run('uninstall', self.game)
         self.assertEqual(self.ini.read_bytes(), self.original.replace(b'[Other]', b'FGOutput = XeFG\r\n[Other]'))
+
+    def test_existing_nofg_plan_replays_before_new_install_and_off(self):
+        mod = fixtures.runtime()
+        engine = self.synthetic_engine()
+        original = self.original.replace(b'[Other]', b'FGOutput=XeFG\r\n[Other]')
+        self.ini.write_bytes(original)
+        with patch.object(engine, 'replay', side_effect=RuntimeError('interrupt')), self.assertRaises(RuntimeError):
+            engine.run('install', self.game)
+        pending = next(engine.cache.glob('*.pending.json'))
+        plan = json.loads(pending.read_bytes())
+        # Older installs could commit nofg instead of auto. The replay must
+        # finish exactly those writes before the next request can take over.
+        plan['context']['output'] = plan['state']['output'] = 'nofg'
+        op = next(item for item in plan['operations'] if item['path'] == 'OptiScaler.ini')
+        op['after'] = mod.encoded(mod.decoded(op['after']).replace(b'FGOutput=auto', b'FGOutput=nofg'))
+        pending.write_text(json.dumps(plan))
+        with patch.dict(os.environ, OptiScaler_FrameGen_FGOutput='xefg'):
+            engine.replay(self.game.resolve(), pending.with_name(pending.name.replace('.pending', '')), pending, plan)
+            self.assertIn(b'FGOutput=nofg', self.ini.read_bytes())
+            engine.run('install', self.game)
+            self.assert_active()
+            engine.run('uninstall', self.game)
+        self.assertEqual(self.ini.read_bytes(), original)
 
     def test_existing_three_key_install_can_upgrade_or_uninstall_after_save(self):
         for upgrade in (False, True):

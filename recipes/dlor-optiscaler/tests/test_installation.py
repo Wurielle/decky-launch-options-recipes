@@ -2,6 +2,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import shlex
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -534,7 +535,7 @@ class InstallationTests(unittest.TestCase):
             self.asi_action("install", **self.xefg)
         self.asi_action("uninstall")
 
-    def test_framegen_preset_over_anr_then_uninstall_none_and_explicit_auto(self):
+    def test_framegen_anr_over_expedition_preset_then_uninstall_none_and_explicit_auto(self):
         # Use the actual ANR engine and a synthetic archive. The helpers have
         # separate journals and neither has authority over the other's backup.
         spec = importlib.util.spec_from_file_location(
@@ -556,12 +557,35 @@ class InstallationTests(unittest.TestCase):
                 self.asi_action(action, **enabled)
             engine.run("install", self.game)
         self.assertIn(b"FGInput=nvngxfg\nFGOutput=auto", ini.read_bytes())
-        for action in ("install", "upgrade"):
-            self.asi_action(action, **self.xefg)
-            with patch.dict(os.environ, self.xefg), self.assertRaisesRegex(fixtures.runtime().Refusal, "FGInput"):
+        root = HERE.parents[1]
+        preset = json.loads((root / "presets/steam/1903340/steam-deck.json").read_bytes())["launchOptions"]
+        options = {(r["id"], o["id"]): o for r in json.loads((root / "recipes.json").read_bytes())
+                   for o in r["launchOptions"]}
+        choices = {}
+        for item in preset:
+            command = options[item["recipeId"], item["launchOptionId"]]["on"]
+            for token in shlex.split(command):
+                if token.startswith("OptiScaler_FrameGen_"):
+                    key, value = token.split("=", 1)
+                    choices[key] = value
+        self.assertEqual(choices, self.xefg)
+        for recipe, prefix in (("anr-framegen", "optiscaler"), ("dlor-optiscaler", "dlor-optiscaler")):
+            control = options[recipe, prefix + "-framegen-anr-install"]
+            self.assertEqual(control["priority"], -2)
+            self.assertIn("run anr-framegen install ", control["on"])
+            self.assertEqual(options[recipe, prefix + "-framegen-anr-uninstall"]["priority"], 1)
+            for action in ("install", "upgrade"):
+                self.asi_action(action, **choices)
+                self.assertIn(b"FGInput=dlssg\nFGOutput=xefg", ini.read_bytes())
+            with patch.dict(os.environ, choices, clear=True):
                 engine.run("install", self.game)
-            self.assertIn(b"FGInput=dlssg\nFGOutput=xefg", ini.read_bytes())
+            self.assertIn(b"Enabled=true\nFGInput=nvngxfg\nFGOutput=auto\n"
+                          b"FGNvngxReplacement=Apex Neural Rendering\nDisableHudless=false", ini.read_bytes())
         engine.run("uninstall", self.game)
+        self.assertIn(b"FGInput=dlssg\nFGOutput=xefg", ini.read_bytes())
+        self.assertIn(b"FGNvngxReplacement=auto\nDisableHudless=auto", ini.read_bytes())
+        self.asi_action("install", **choices)
+        self.asi_action("upgrade", **choices)
         self.assertIn(b"FGInput=dlssg\nFGOutput=xefg", ini.read_bytes())
         self.assertEqual(log.read_bytes(), b"keep")
         # None retires the core preset to the previous input, whatever its source.

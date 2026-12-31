@@ -102,29 +102,10 @@ def activation_keys(data, previous, hud_owned, name):
 
 
 def framegen_keys(output):
-    # NvngxFG supplies its own provider. OptiScaler disables the separate
-    # output at runtime, even if an old saved XeFG selection is still present.
+    # Older journals can contain nofg. Replay and restore their exact policy.
     if output not in ('auto', 'nofg'):
         raise Refusal('invalid ANR output policy')
     return selectors(PROVIDER) + HUDLESS_KEY + ((b'FGOutput', output.encode()),)
-
-
-def selected_output(data):
-    _, found = setting_lines(data)
-    output = 'auto'
-    for key, desired in framegen_keys(output):
-        name = key.decode('ascii')
-        # Match the core's priority. Saved INI values are not active requests.
-        aliases = ['OptiScaler_FrameGen_' + name, 'FrameGen_' + name]
-        if sum(k == key.lower() for _, k in found) == 1:
-            aliases.append(name)
-        selected = next((os.environ[k].strip().lower() for k in aliases if k in os.environ), None)
-        if key == b'FGOutput' and selected == 'nofg':
-            output = selected
-        elif selected is not None and selected != desired.decode().lower():
-            raise Refusal(f'Conflicting {name} selection. Clear incompatible global and game overrides '
-                          f'or select {name}={desired.decode()} for ANR. No ANR settings were applied.')
-    return output
 
 
 def configure(data, keys=selectors(PROVIDER)):
@@ -763,8 +744,6 @@ class Engine:
                 hud_owned = self.manifest.get('activation_policy') == HUD_POLICY or (
                     previous is not None and 'owned_hudless' in previous)
                 full_activation = self.manifest.get('activation_policy') == FRAMEGEN_POLICY and name == PROVIDER
-                if full_activation:
-                    output = selected_output(current)
                 if migrating:
                     state = None
                 payload = self.payload()
@@ -827,9 +806,11 @@ class Engine:
                             path = path.parent
                     state['directories'] = sorted(directories)
                 if full_activation:
+                    # Explicit ANR Install runs after core presets. Capture their
+                    # values for Uninstall, then apply our provider's four keys.
                     state['activation'] = encoded(activation_baseline(current, previous))
-                    state['output'] = output
-                    keys = framegen_keys(output)
+                    state['output'] = 'auto'
+                    keys = framegen_keys(state['output'])
                 else:
                     keys = activation_keys(current, previous, hud_owned, name)
                 if hud_owned and 'owned_hudless' not in state:

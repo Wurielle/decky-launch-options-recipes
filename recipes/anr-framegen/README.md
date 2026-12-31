@@ -50,18 +50,20 @@ the addon. That build predates [custom DLSSG support](https://github.com/optisca
 Other installations must support custom providers. Version labels alone cannot
 establish compatibility.
 
-Clear conflicting FrameGen options in both global and game profiles, particularly
-**DLSSG input + XeFG output** presets. For ANR you can leave both dropdowns
-on **None**. ANR Install sets its input and resets the separate output to
-`auto` on each launch, even after an in-game save. OptiScaler
+**ANR Install takes priority for the four FrameGen settings below.** Each
+launch applies them after core Install and Nightly Upgrade, even with a
+**DLSSG input + XeFG output** preset, a **No Frame Generation** output or
+an in-game save. Your profile choices stay intact. To use XeFG again, select
+ANR **Uninstall** and keep the desired core preset selected. OptiScaler
 [disables the separate output for NvngxFG](https://github.com/optiscaler/OptiScaler/blob/248994c93b947bc2974b9e40ccb0fc55701659a0/OptiScaler/dllmain.cpp#L1896-L1897).
-Explicit **nvngxfg** input and **Auto** or **No Frame Generation** output
-are compatible. An incompatible active override takes priority and stops
-ANR preparation with a diagnostic. For XeFG, uninstall ANR and select a
-compatible input such as DLSSG in the core recipe.
 
-Uninstall ANR **before** switching to an incompatible preset. If the core
-preset ran while ANR was active, its own rollback value can be \`nvngxfg\`.
+ANR leaves `[FrameGen] Enabled` alone. In this build
+[NvngxFG selects the provider directly](https://github.com/optiscaler/OptiScaler/blob/248994c93b947bc2974b9e40ccb0fc55701659a0/OptiScaler/framegen/nvngx/Nvngx_FG.cpp#L1786-L1795)
+and [the game's DLSSG mode controls generation](https://github.com/optiscaler/OptiScaler/blob/248994c93b947bc2974b9e40ccb0fc55701659a0/OptiScaler/hooks/Streamline_Hooks.cpp#L1605-L1679).
+Enable DLSS Frame Generation in the game and avoid a zero interpolation
+count override, which can switch it off.
+
+If a core preset first ran while ANR was active, its own rollback value can be `nvngxfg`.
 After removing ANR, selecting **None** can therefore bring that input back
 when the core retires the preset. Choose **Auto** for FrameGen Input and
 Output with core Install selected to explicitly reset both on every launch.

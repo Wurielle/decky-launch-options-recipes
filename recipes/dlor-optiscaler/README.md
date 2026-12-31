@@ -17,10 +17,12 @@ compatibility requirements.
 
 Install pins `nightly-20261231`, which supports the custom DLSSG provider in ANR
 v0.2.1. A failed Nightly metadata fetch after Install leaves that core in place.
-ANR installs Frame Generation only. Clear conflicting DLSSG input and XeFG output
-presets in both global and game options. With both selectors on **None**,
-ANR Install reapplies `FGInput=nvngxfg` and `FGOutput=auto` over stale menu
-settings. ANR reports incompatible explicit choices without overriding them.
+[ANR Install](../anr-framegen/README.md) runs last and reapplies `FGInput=nvngxfg`,
+`FGOutput=auto`, `FGNvngxReplacement=Apex Neural Rendering` and `DisableHudless=false`
+on each launch. These four settings take priority over saved menu values and
+explicit core choices. ANR leaves your profile and `Enabled` choice intact.
+Enable DLSS Frame Generation in the game. Select ANR **Uninstall** to use
+your DLSSG input and XeFG output preset again.
 
 Nightly configuration controls, including FSR4 model/GPU support and XeFG/DLSSG MFG, are bundled in this recipe. Select them in the **DLOR OptiScaler** group; the separate **OptiScaler** recipe targets legacy v0.9 and must not supply conflicting settings to a v10 installation. See the [versioned settings documentation](../optiscaler/README.md). The bundled Nightly Upgrade option is compatible and explicitly opts the core into latest resolution. Unselected dropdowns preserve the INI; selected settings are explicit environment overrides.
 
