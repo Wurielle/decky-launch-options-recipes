@@ -250,7 +250,7 @@ class SettingsTests(unittest.TestCase):
             "OptiFG": ("HUDFix",), "Menu": ("ShortcutKey",),
             "Framerate": ("FramerateLimit",),
             "FSR": ("UpscalerIndex", "FGIndex", "Fsr4Preset", "Fsr4GpuSupport", "Fsr4Model"),
-            "V-Sync": ("OverrideVsync", "ForceVsync", "SyncInterval"),
+            "V-Sync": ("OverrideVsync", "ForceVsync", "SyncInterval", "VsyncThroughVulkan"),
             "XeFG": ("InterpolationCount", "OverrideInterpolationCount", "DynamicMFG",
                      "FramerateTargetDMFG", "RoundingDMFG", "DynamicAllow1X", "TargetAsCapDMFG"),
             "DLSSG": ("InterpolationCount", "OverrideInterpolationCount", "ForceDMFG",

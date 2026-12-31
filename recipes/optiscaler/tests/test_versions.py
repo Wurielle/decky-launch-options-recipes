@@ -106,6 +106,19 @@ class VersionTests(unittest.TestCase):
                     self.assertNotIn("%command%", option["on"])
                     self.assertNotIn("env ", option["on"])
 
+    def test_nightly_vsync_selects_dxgi_for_proton_and_resets_to_game_default(self):
+        original = (FIXTURES / "nightly-10.ini").read_bytes()
+        choices = [o for o in self.nightly if o.get("valueId") == "dlor-optiscaler-vsync"]
+        expected = {"None": (), "Auto": ("auto", "auto", "auto"),
+                    "On": ("true", "true", "false"), "Off": ("true", "false", "false")}
+        self.assertEqual([o["valueName"] for o in choices], list(expected))
+        for option in choices:
+            with self.subTest(choice=option["valueName"]):
+                settings = self.updater.resolve_overrides(original, assignments(option))
+                keys = ("OverrideVsync", "ForceVsync", "VsyncThroughVulkan")
+                self.assertEqual(settings, {("V-Sync", k): v for k, v in zip(keys, expected[option["valueName"]])})
+        self.assertFalse(any("VsyncThroughVulkan" in option["on"] for option in self.stable))
+
     def test_both_versions_keep_unique_ids_and_inert_dropdown_defaults(self):
         for options in (self.stable, self.nightly):
             ids = [o["id"] for o in options]

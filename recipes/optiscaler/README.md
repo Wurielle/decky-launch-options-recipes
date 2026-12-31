@@ -25,7 +25,7 @@ DLOR Install prepares the pinned installation; the priority `-1` Nightly helper 
 - Nvngx replacement, native-game MFG overrides, FSR backend indexes, XeFG Allow 1× and VSync sync interval are left to OptiScaler's in-game menu rather than exposed as launch options.
 - Upscalers use `ffx`/`ffx_12` rather than compatibility aliases. Native DX11 `fsr31` is retained. Native Vulkan FidelityFX capability depends on the available backend/driver.
 - FSR4 GPU-support override and model are separate selectors with distinct numbering. GPU support: 0 no override, 1 FP8, 2 INT8, 3 INT8-2, 4 INT8 Lite. Model: 0 FP8, 1 INT8, 2 INT8 RDNA2, 3 INT8 Lite. Neither substitutes for compatible libraries/hardware. The quality-preset control remains separate.
-- VSync uses the updater's normalized `VSync` section alias, so settings stay shell-safe assignments rather than `env` wrappers.
+- VSync **On** and **Off** set `VsyncThroughVulkan=false` in v10 so DXVK and vkd3d-proton use the [DXGI ForceVsync path](https://github.com/optiscaler/OptiScaler/blob/248994c93b947bc2974b9e40ccb0fc55701659a0/OptiScaler/hooks/FG_Hooks.cpp#L1514-L1552). **Auto** restores all three VSync controls to `auto`. **None** sends no overrides. Native Vulkan present mode stays separate. Re-import DLOR OptiScaler to refresh existing VSync commands.
 - Reprojection is WIP, not MFG. Upstream requires DLSSG via Streamline input, mouse input rather than controller, and first-person perspective. Do not assume it works in an arbitrary Steam Deck game.
 
 ## Multi-frame generation in v10
