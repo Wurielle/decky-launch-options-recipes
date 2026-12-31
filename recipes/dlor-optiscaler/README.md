@@ -76,6 +76,12 @@ The archive's directory structure and INI contract determine placement. In the v
 
 Without explicit environment overrides, the only production INI setting changed or restored is `[Plugins] LoadAsiPlugins`. Other settings—including FG, FSR, FakeNVAPI, fonts and custom paths—remain intact; no profiles force configuration presets. A new INI comes from upstream with only ASI loading enabled.
 
+OptiScaler's **Save Settings** can write its enabled ASI default as `auto`.
+When this replaces DLOR's implicit `true`, Install and Nightly Upgrade leave
+the line intact and continue applying selected settings such as XeFG.
+Uninstall leaves that line alone. A later manual change to `false` still
+stops an implicit update. Explicit environment overrides keep their usual priority.
+
 ### Explicit environment-to-INI settings
 
 Windows folds environment variable names to uppercase. The bare `Path`

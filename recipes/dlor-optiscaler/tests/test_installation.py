@@ -498,6 +498,119 @@ class InstallationTests(unittest.TestCase):
                     else:
                         extra.unlink()
 
+    def asi_action(self, action, **overrides):
+        core = self.directory / "core"
+        (core / "OptiScaler").mkdir(parents=True, exist_ok=True)
+        (core / "OptiScaler.dll").write_bytes(b"synthetic core")
+        (core / "OptiScaler.ini").write_bytes(
+            b"\xef\xbb\xbf[Plugins]\r\nLoadAsiPlugins=auto\r\n[FrameGen]\r\n"
+            b"Enabled=auto\r\nFGInput=auto\r\nFGOutput=auto\r\n[User]\r\nFont=unchanged")
+        plugin = self.files({"OptiPatcher.asi": b"ASI"})
+        artifacts = types.SimpleNamespace(resolve_asset=lambda *a, **kw: {"tag": "nightly"})
+        discovery = types.SimpleNamespace(discover_game_directory=lambda *a, **kw: self.target)
+        with (patch.dict(sys.modules, artifacts=artifacts, game_discovery=discovery),
+              patch.object(self.installer, "cached_package", return_value=core),
+              patch.object(self.installer, "optional_components", return_value=(plugin, {}, {}, [])),
+              patch.dict(os.environ, HOME=str(self.directory), USERPROFILE=str(self.directory),
+                         clear=True, **overrides)):
+            self.assertEqual(self.installer.main([action, str(self.game)]), 0)
+
+    xefg = {"OptiScaler_FrameGen_Enabled": "true", "OptiScaler_FrameGen_FGInput": "dlssg",
+            "OptiScaler_FrameGen_FGOutput": "xefg"}
+
+    def test_asi_default_after_save_allows_xefg_and_survives_uninstall(self):
+        ini = self.target / "OptiScaler.ini"
+        for first, saved in (("install", b"LoadAsiPlugins=auto"),
+                             ("upgrade", b"  LoadAsiPlugins = auto \t; keep annotation  ")):
+            with self.subTest(first=first):
+                self.asi_action("install")
+                self.assertIn(b"LoadAsiPlugins=true", ini.read_bytes())
+                normalized = ini.read_bytes().replace(b"LoadAsiPlugins=true", saved)
+                ini.write_bytes(normalized)
+                journal = next((self.directory / ".dlor/state/dlor-optiscaler").glob("*/state.json"))
+                expected = normalized.replace(b"Enabled=auto", b"Enabled=true").replace(
+                    b"FGInput=auto", b"FGInput=dlssg").replace(b"FGOutput=auto", b"FGOutput=xefg")
+                for action in (first, "install", "upgrade"):
+                    self.asi_action(action, **self.xefg)
+                    self.assertEqual(ini.read_bytes(), expected)
+                    files = json.loads(journal.read_bytes())["files"]
+                    self.assertNotIn("Plugins.LoadAsiPlugins", files[ini.relative_to(self.game).as_posix()]["settings"])
+                self.asi_action("uninstall")
+                self.assertEqual(ini.read_bytes(), normalized)
+                self.assertEqual(json.loads(journal.read_bytes())["files"], {})
+                ini.unlink()
+
+    def test_asi_default_keeps_conflicts_and_explicit_overrides(self):
+        ini = self.target / "OptiScaler.ini"
+        self.asi_action("install")
+        journal = next((self.directory / ".dlor/state/dlor-optiscaler").glob("*/state.json"))
+        original = ini.read_bytes()
+        normalized = original.replace(b"LoadAsiPlugins=true", b"LoadAsiPlugins=auto")
+        for released in (False, True):
+            if released:
+                ini.write_bytes(normalized)
+                self.asi_action("install")
+                self.assertEqual(ini.read_bytes(), normalized)
+            before = journal.read_bytes()
+            for value in (b"false", b"custom", b'"auto"', b"auto\r\nloadasiplugins=false"):
+                edited = original.replace(b"LoadAsiPlugins=true", b"LoadAsiPlugins=" + value)
+                ini.write_bytes(edited)
+                for action in ("install", "upgrade"):
+                    with self.subTest(action=action, value=value, released=released):
+                        with self.assertRaises(self.installer.InstallerError):
+                            self.asi_action(action, **self.xefg)
+                        self.assertEqual(ini.read_bytes(), edited)
+                        self.assertEqual(journal.read_bytes(), before)
+        ini.write_bytes(normalized)
+        for value in ("false", "true", "false"):
+            self.asi_action("upgrade", OptiScaler_Plugins_LoadAsiPlugins=value)
+            self.assertEqual(ini.read_bytes(), normalized.replace(b"LoadAsiPlugins=auto", b"LoadAsiPlugins=" + value.encode()))
+        self.asi_action("install")
+        self.assertEqual(ini.read_bytes(), normalized)
+        # An explicit auto can displace an edit and still owns its rollback.
+        disabled = normalized.replace(b"LoadAsiPlugins=auto", b"LoadAsiPlugins=false")
+        ini.write_bytes(disabled)
+        for action in ("install", "upgrade"):
+            self.asi_action(action, OptiScaler_Plugins_LoadAsiPlugins="auto")
+            self.assertEqual(ini.read_bytes(), normalized)
+        self.asi_action("uninstall")
+        self.assertEqual(ini.read_bytes(), disabled)
+
+    def test_asi_default_does_not_relax_other_owned_settings(self):
+        ini = self.target / "OptiScaler.ini"
+        original = b"[Plugins]\nLoadAsiPlugins=false\n[User]\nOther=false\n"
+        ini.write_bytes(original)
+        files = self.files({"OptiScaler.ini": original})
+        settings = {("Plugins", "LoadAsiPlugins"): "true", ("User", "Other"): "true"}
+        self.installer.apply_install(self.game, self.target, files, self.state, configuration=settings)
+        edited = original.replace(b"false", b"auto")
+        ini.write_bytes(edited)
+        with self.assertRaisesRegex(self.installer.InstallerError, "changed outside"):
+            self.installer.apply_install(self.game, self.target, files, self.state, configuration=settings)
+        self.assertEqual(ini.read_bytes(), edited)
+        self.installer.uninstall(self.game, self.state)
+        self.assertEqual(ini.read_bytes(), edited)
+
+    def test_asi_default_interrupted_xefg_recovers_normalized_ini(self):
+        ini = self.target / "OptiScaler.ini"
+        self.asi_action("install")
+        normalized = ini.read_bytes().replace(b"LoadAsiPlugins=true", b"LoadAsiPlugins = auto")
+        ini.write_bytes(normalized)
+        save = self.installer.save_state
+
+        def interrupt(path, state):
+            if state.get("transaction") and ini.read_bytes() != normalized:
+                raise SystemExit("interrupted")
+            save(path, state)
+
+        with (patch.object(self.installer, "save_state", interrupt),
+              patch.object(self.installer, "recover_transaction", side_effect=SystemExit("interrupted")),
+              self.assertRaises(SystemExit)):
+            self.asi_action("upgrade", **self.xefg)
+        self.assertIn(b"FGOutput=xefg", ini.read_bytes())
+        self.asi_action("uninstall")
+        self.assertEqual(ini.read_bytes(), normalized)
+
     def test_cli_applies_explicit_environment_and_restores_on_off(self):
         core = self.directory / "core"
         (core / "OptiScaler").mkdir(parents=True)

@@ -329,7 +329,9 @@ def apply_install(game, target, files, state_home, *, proxy="dxgi", configuratio
             if ini.exists() or ini_source is not None:
                 data = ini.read_bytes() if ini.exists() else ini_source.read_bytes()
                 key = ini.relative_to(root).as_posix()
-                managed_settings = deepcopy(state["files"].get(key, {}).get("settings", {}))
+                ini_record = state["files"].get(key, {})
+                managed_settings = deepcopy(ini_record.get("settings", {}))
+                asi_default = ini_record.get("asi_default", False)
                 requested = {section + "." + name for section, name in configuration}
                 old = {name: entry for name, entry in managed_settings.items()
                        if name not in requested or (entry.get("environment") and (entry["section"], entry["key"]) not in explicit_overrides)}
@@ -341,6 +343,24 @@ def apply_install(game, target, files, state_home, *, proxy="dxgi", configuratio
                         raise InstallerError("Effective INI configuration changed after placement planning")
                 for name in old:
                     del managed_settings[name]
+                # Save Settings serializes the nightly's default true as auto.
+                # Release only this implicit claim, retaining a conflict guard
+                # for later edits without acquiring any restoration rights.
+                asi = ("Plugins", "LoadAsiPlugins")
+                asi_label = ".".join(asi)
+                claim = managed_settings.get(asi_label, {})
+                implicit_true = claim.get("after") == "true" and not claim.get("environment")
+                request_default = configuration.get(asi) == "true" and asi not in explicit_overrides
+                if (request_default and (implicit_true or asi_default)) or (implicit_true and asi in explicit_overrides):
+                    raw = ini_value(data, *asi, None, raw=True)
+                    if ini.exists() and raw is not None and split_ini_comment(raw)[0].strip() == "auto":
+                        asi_default = True
+                        managed_settings.pop(asi_label, None)
+                        if request_default:
+                            # Omit the write from both rendering and rollback replay.
+                            configuration = {k: v for k, v in configuration.items() if k != asi}
+                    elif asi_default and request_default and ini_value(data, *asi, None) != "true":
+                        raise InstallerError("Managed INI setting was changed outside this recipe")
                 for (section, name), value in configuration.items():
                     label = section + "." + name
                     if (section, name) in explicit_overrides:
@@ -474,6 +494,8 @@ def apply_install(game, target, files, state_home, *, proxy="dxgi", configuratio
                 key = ini.relative_to(root).as_posix()
                 if key in state["files"]:
                     state["files"][key]["settings"] = managed_settings
+                    if asi_default:
+                        state["files"][key]["asi_default"] = True
             finished = deepcopy(state)
             finished.pop("transaction")
             save_state(journal, finished)
@@ -640,7 +662,8 @@ def ini_value(data, section, key, default="auto", *, raw=False):
     sections = [name for name in parser.sections() if name.casefold() == section.casefold()]
     if len(sections) > 1:
         raise InstallerError("Ambiguous configuration section")
-    if sections and not parser.has_option(sections[0], key):
+    # Skipping the implicit ASI write must still reject case-duplicate keys.
+    if sections and ((section, key) == ("Plugins", "LoadAsiPlugins") or not parser.has_option(sections[0], key)):
         matches = [name for name in parser.options(sections[0]) if name.casefold() == key.casefold()]
         if len(matches) > 1:
             raise InstallerError("Ambiguous configuration key")
