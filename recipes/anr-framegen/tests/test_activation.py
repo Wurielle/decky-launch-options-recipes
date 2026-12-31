@@ -214,11 +214,62 @@ class Activation(fixtures.Fixture):
             loader.write_bytes(reference.read_bytes())
             engine.run('install', self.game)
             loader.write_bytes(b'impostor')
+            self.ini.write_bytes(self.original)
+            engine.run('install', self.game)
+            self.assert_active()
+            engine.run('uninstall', self.game)
             with self.assertRaisesRegex(mod.Refusal, 'cannot verify'):
                 engine.run('install', self.game)
-            engine.run('uninstall', self.game)
         self.assertEqual(self.ini.read_bytes(), self.original)
         self.assertEqual(loader.read_bytes(), b'impostor')
+
+    def test_owned_repair_and_replay_leave_unowned_runtime_files_alone(self):
+        engine = self.synthetic_engine()
+        engine.run('install', self.game)
+        directory = self.game / 'custom/Apex Neural Rendering/dlssg'
+        extras = [directory / 'anr-vkloader.dll', directory / 'nr_fg.ini.bak']
+        for extra in extras:
+            extra.write_bytes(b'unowned')
+        owned = directory / 'fixture.ini'
+        owned.unlink()
+        self.ini.write_bytes(self.original)
+        with patch.object(engine, 'applied', side_effect=RuntimeError('interrupt')), self.assertRaises(RuntimeError):
+            engine.run('install', self.game)
+        self.assertEqual(owned.read_bytes(), b'fixture\r\n')
+        owned.rename(directory / 'FIXTURE.INI')
+        engine.run('install', self.game)
+        self.assert_active()
+        engine.run('uninstall', self.game)
+        self.assertEqual(self.ini.read_bytes(), self.original)
+        self.assertEqual(set(directory.iterdir()), set(extras))
+        for extra in extras:
+            self.assertEqual(extra.read_bytes(), b'unowned')
+
+    def test_interrupted_first_install_recognizes_case_renamed_payload_on_off(self):
+        engine = self.synthetic_engine()
+        with patch.object(engine, 'applied', side_effect=RuntimeError('interrupt')), self.assertRaises(RuntimeError):
+            engine.run('install', self.game)
+        owned = self.game / 'custom/Apex Neural Rendering/dlssg/fixture.ini'
+        renamed = owned.with_name('FIXTURE.INI')
+        owned.rename(renamed)
+        if os.name != 'nt':
+            owned.write_bytes(b'collision')
+            with self.assertRaisesRegex(fixtures.runtime().Refusal, 'case collision'):
+                engine.run('uninstall', self.game)
+            owned.unlink()
+        engine.run('uninstall', self.game)
+        self.assertFalse(renamed.exists())
+        self.assertEqual(self.ini.read_bytes(), self.original)
+
+    def test_owned_repair_refuses_hardlinked_payload(self):
+        engine = self.synthetic_engine()
+        engine.run('install', self.game)
+        owned = self.game / 'custom/Apex Neural Rendering/dlssg/fixture.ini'
+        os.link(owned, self.base / 'second')
+        self.ini.write_bytes(self.original)
+        with self.assertRaises(fixtures.runtime().Refusal):
+            engine.run('install', self.game)
+        self.assertEqual(self.ini.read_bytes(), self.original)
 
     def test_log_exception_rejects_foreign_files_and_links(self):
         log = self.log_residue()

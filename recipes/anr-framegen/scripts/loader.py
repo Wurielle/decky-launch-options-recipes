@@ -280,7 +280,7 @@ def check_provider_slot(dest, name, owned=None):
         return  # The unified provider can already contain independent SR/RR.
     if not directory.is_dir():
         raise Refusal('foreign addon directory')
-    payload = {(member.split('/')[1], member.count('/') > 1)
+    payload = {(member.split('/')[1].casefold(), member.count('/') > 1)
                for member in owned or () if member.startswith('dlssg/')}
     count = 0
     for path in directory.iterdir():
@@ -294,7 +294,7 @@ def check_provider_slot(dest, name, owned=None):
         elif path.name == 'bridge':
             if not is_dir or any(path.iterdir()):
                 raise Refusal('foreign addon directory: expected an empty bridge directory')
-        elif (path.name, is_dir) not in payload and (is_dir or not re.fullmatch(
+        elif (path.name.casefold(), is_dir) not in payload and (is_dir or not re.fullmatch(
                 r'nr_fg-[0-9]{8}-[0-9]{6}\.log', path.name)):
             raise Refusal('foreign addon directory: unexpected file or directory in dlssg')
     if not count and owned is None:
@@ -420,7 +420,7 @@ def file_mode(path):
 
 
 def file_bytes(path):
-    if linked(path) or (path.exists() and not path.is_file()):
+    if linked(path) or (path.exists() and (not path.is_file() or path.lstat().st_nlink != 1)):
         raise Refusal('unsafe file type')
     return path.read_bytes() if path.exists() else None
 
@@ -702,8 +702,9 @@ class Engine:
         if previous is not None and any(path not in seen and prior_files.get(path) != expected
                                         for path, expected in allowed.items()):
             raise Refusal('pending update dropped file ownership')
-        if action == 'install' and name == PROVIDER:
-            # A pending transaction may outlive the original residue checks.
+        if action == 'install' and name == PROVIDER and (previous is None or migrating):
+            # Only acquisition needs an empty or verified slot. Existing
+            # providers repair individual owned targets, ignoring additions.
             check_provider_slot(dest, name, plan['context']['files'])
         # Preflight every operation before changing anything. Never blindly replay.
         for index, (operation, path, current, after) in enumerate(operations):
@@ -783,8 +784,6 @@ class Engine:
             if not state or migrating:
                 dest = safe_path(library_root(root, ini), 'custom/' + name)
                 check_provider_slot(dest, name)
-            elif action == 'install' and name == PROVIDER:
-                check_provider_slot(dest, name, state['files'])
             operations = []
             previous = copy.deepcopy(state)
             def change(path, after, mode=0o644, *, preference_sha256=None):
@@ -818,8 +817,8 @@ class Engine:
                 if migrating:
                     state = None
                 payload = self.payload()
-                if state is None or name == PROVIDER:
-                    check_provider_slot(safe_path(root, dest.relative_to(root)), name, state and state['files'])
+                if state is None:
+                    check_provider_slot(safe_path(root, dest.relative_to(root)), name)
                 files = dict(state['files']) if state else {}
                 for member, content in payload.items():
                     path = safe_path(dest, member)

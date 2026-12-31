@@ -112,11 +112,16 @@ of these items for Install to proceed.
 - On Windows, a regular, single-link `anr-vkloader.dll` byte-identical to
   `vulkan-1.dll` in the directory returned by `GetSystemDirectoryW`.
 
-These items stay unowned and survive Uninstall. Links and unexpected entries
-block installation. A mismatched or unverifiable DLL also blocks installation,
+These items stay unowned and survive Uninstall. On fresh Install or migration,
+links and unexpected entries block acquisition. A mismatched or unverifiable DLL also blocks acquisition,
 including on Linux where the helper has no trusted Windows system copy.
 With the game closed, inspect and move any unverified leftovers out of
 `dlssg/` before retrying. Keep any unrelated files backed up.
+
+Repeat Install of an owned provider checks individual managed paths and leaves
+unowned additions such as backups and runtime DLLs alone. A successful repair
+does not verify those additions. Case-only renames of owned files are supported,
+but collisions and linked targets are refused.
 
 Only these settings are written, without quotes or inline comments:
 
