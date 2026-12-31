@@ -1,5 +1,6 @@
 """Portable file-preparation tests; no ANR DLL or upstream setup is executed."""
 import hashlib
+import io
 import importlib.util
 import json
 import os
@@ -9,7 +10,7 @@ import unittest
 import zipfile
 
 RECIPE = Path(__file__).resolve().parents[1]
-ARCHIVE = Path(os.environ.get('ANR_TEST_ARCHIVE', Path(os.environ['TMPDIR']) / 'anr-fg-V.B19-addon.zip'))
+ARCHIVE = Path(os.environ.get('ANR_TEST_ARCHIVE', Path(tempfile.gettempdir()) / 'anr-fg-V.B19-addon.zip'))
 from functools import cache
 
 
@@ -27,7 +28,7 @@ def runtime():
 
 class Fixture(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+        self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name)
         self.home = self.base / 'home'
@@ -50,6 +51,30 @@ class Fixture(unittest.TestCase):
 
 
 class Lifecycle(Fixture):
+    def test_synthetic_archive_reuses_cache_and_restores_original(self):
+        manifest = json.loads((RECIPE / 'scripts/downloads.json').read_bytes())
+        addon = manifest['downloads']['addon']
+        data = b'fixture\r\n'
+        name = 'Apex Neural Rendering FG/dlssg/fixture.ini'
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, 'w') as archive:
+            archive.writestr(name, data)
+        payload = buffer.getvalue()
+        addon.update(size=len(payload), sha256=runtime().digest(payload), members={
+            name: {'path': 'dlssg/fixture.ini', 'size': len(data), 'sha256': runtime().digest(data)},
+        })
+        def fetch(descriptor):
+            self.fetches.append(descriptor['url'])
+            return payload
+        engine = runtime().Engine(self.home, manifest, fetch)
+        for _ in range(2):
+            engine.run('install', self.game)
+            self.assertEqual((self.game / 'custom' / name).read_bytes(), data)
+        self.assertEqual(self.fetches, [addon['url']])
+        engine.run('uninstall', self.game)
+        self.assertEqual(self.ini.read_bytes(), self.original)
+        self.assertFalse((self.game / 'custom').exists())
+
     def test_cold_enable_places_only_addon_and_native_settings(self):
         self.engine().run('install', self.game)
         dest = self.game / 'custom/Apex Neural Rendering FG'

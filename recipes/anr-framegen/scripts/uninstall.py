@@ -15,7 +15,7 @@ def _open_log(recipe, script):
         folder = folder / part
         folder.mkdir(mode=0o700, exist_ok=True)
         info = folder.lstat()
-        if folder.is_symlink() or not folder.is_dir() or (
+        if folder.is_symlink() or (os.name == 'nt' and folder.is_junction()) or not folder.is_dir() or (
             os.name == 'posix' and (info.st_uid != os.getuid() or info.st_mode & 0o022)
         ):
             raise OSError(f'unsafe log directory: {folder}')
@@ -43,7 +43,8 @@ class _ConsoleLog:
 
     def write(self, text):
         try:
-            self.console.write(text)
+            if self.console is not None:
+                self.console.write(text)
         except (OSError, UnicodeError):
             pass
         if self.log is not None:
@@ -64,6 +65,11 @@ class _ConsoleLog:
 
 
 def _run(recipe, script, action):
+    # DLO captures pipes. Avoid losing a whole diagnostic to the Windows code page.
+    if os.name == 'nt':
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, 'reconfigure'):
+                stream.reconfigure(encoding='utf-8', errors='replace')
     log = path = None
     try:
         log, path = _open_log(recipe, script)
@@ -97,7 +103,7 @@ def _run(recipe, script, action):
 BUNDLE_RECIPE = 'anr-framegen'
 BUNDLE_REPOSITORY = 'Wurielle/decky-launch-options-recipes'
 BUNDLE_REVISION = '27dfb6793d61b753d14e7c81512760ab5a6ea8e6'
-MANIFEST_SHA256 = 'ca153ad6b7f87ddb46cd1bd69f9cfd8bf7ff89b7f0978f5173977edfa236c471'
+MANIFEST_SHA256 = 'e890deb2384e367c969bc8fb3087e0e0f068df44b186efca68774cc0039b10cc'
 MODULES = ('loader.py',)
 OPERATION = 'uninstall'
 
@@ -120,7 +126,7 @@ def _source_cache(recipe, revision, modules):
         cache /= part
         cache.mkdir(mode=0o700, exist_ok=True)
         info = cache.lstat()
-        if cache.is_symlink() or not cache.is_dir() or (
+        if cache.is_symlink() or (os.name == 'nt' and cache.is_junction()) or not cache.is_dir() or (
             os.name == 'posix' and (info.st_uid != os.getuid() or info.st_mode & 0o022)
         ):
             raise ValueError(f'unsafe cache directory: {cache}')
@@ -136,7 +142,8 @@ def _source_cache(recipe, revision, modules):
 def _child(command):
     # Forward diagnostics, never the game's stdin. Reap only our own subprocess.
     process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True, errors='replace')
+                               stderr=subprocess.STDOUT, text=True, errors='replace',
+                               encoding='utf-8' if os.name == 'nt' else None)
     try:
         for line in process.stdout:
             print(line, end='', flush=True)
@@ -162,7 +169,9 @@ def _snapshot(cache, work, base, name, expected):
     if not data or hashlib.sha256(data).hexdigest() != expected:
         print(f'Source cache checksum mismatch or missing; fetching {name}', flush=True)
         temporary = work / 'download'
-        status = _child(['curl', '-fL', '--silent', '--show-error', '--connect-timeout', '15',
+        # Windows searches the current (possibly game) directory before PATH.
+        curl = str(Path(os.environ['SystemRoot']) / 'System32/curl.exe') if os.name == 'nt' else 'curl'
+        status = _child([curl, '-fL', '--silent', '--show-error', '--connect-timeout', '15',
                          '--max-time', '180', '--proto', '=https', '--proto-redir', '=https',
                          '--max-redirs', '5', '--tlsv1.2', '-o', str(temporary), base + name])
         if status:
@@ -208,6 +217,8 @@ def run_bundle(args, operation, repository, revision, manifest_hash):
         loader = _snapshot(cache, work, base, 'loader.py', runtime['loader.py'])
         os.environ[MANIFEST_VARIABLE] = str(manifest)
         os.environ[MANIFEST_VARIABLE + '_SHA256'] = manifest_hash
+        if os.name == 'nt':
+            return _child([sys.executable, '-I', '-B', '-X', 'utf8', str(loader), operation, *args])
         return _child([sys.executable, '-I', '-B', str(loader), operation, *args])
 
 

@@ -36,6 +36,10 @@ Every dropdown's **None** entry leaves explicit user environment policy untouche
 
 ## Downloads and integrity
 
+On Windows, install a compatible 7-Zip console in the standard Program Files
+location or put `7z.exe` or `7zz.exe` on PATH. The automatic console download
+is Linux-only.
+
 The checked-in [`scripts/downloads.json`](scripts/downloads.json) pins the exact URLs, SHA256, sizes, repositories, tags and names of all **16 external payload downloads**: official nightly core, mandatory official stable OptiPatcher, four DLLs across the three legacy compatibility profiles, conditional official Linux x64/arm64/x86 7zip consoles, the official SDK DX12 upscaler and full license, four optimized GPU-family archives, and the optimized project's GPL license. Only the selected source is acquired, not every alternative. Ordinary installation does not query mutable release metadata. Release-asset pins were checked against GitHub metadata and complete downloaded bytes; SDK/legal source-file pins use full-commit URLs and complete-byte hashes, not release-asset signatures. Missing, unsupported, or mismatched digests abort preparation before game files are changed. Each raw payload, archive and cached extracted package is verified before use. The private per-game journal records source/profile identity and exact descriptor provenance; selected archive members additionally record their paths and SHA256 values.
 
 The SDK's full license and optimized GPL license, archive `NOTICE.md`, and selected Lossy `WARNING.txt` are installed under the effective supporting-library directory's `licenses/fsr-profile/`, through the same ownership transaction as the DLL. Returning to bundled restores the core upscaler and removes unchanged obsolete source files/notices; user edits are preserved. Optimized binaries are third-party modifications with AMD's signature removed, not AMD-endorsed builds. Their upstream source/license notices are retained; no legal audit or complete reproducibility claim is made, and upstream reports some current Lossy build tools are not yet published. No payload is rehosted in this repository.
@@ -44,7 +48,7 @@ GitHub-provided hashes establish agreement with the GitHub-hosted release. They 
 
 Caches live under `~/.dlor/cache/dlor-optiscaler/`; journals/backups under `~/.dlor/state/dlor-optiscaler/`. Normal installs use the JSON pins regardless of metadata-cache age. With **OptiScaler Nightly Upgrade** enabled, the core requests a fresh official nightly response on every enabled launch, bypassing metadata TTL and refusing stale/offline fallback. A fresh complete upstream `sha256:` digest is mandatory; unavailable/invalid metadata fails closed while the stock runner continues the game. Other components, including the named FSR 4.1.1 profiles, remain pinned. Valid extracted files are reused; corrupted/incomplete preparation is rebuilt. Uninstall does not resolve release metadata or download mod payloads, and reusable download caches remain.
 
-ZIP, supported tar formats, and 7z/BCJ2 are handled without running upstream setup scripts. If no compatible native 7zip console exists, an official `ip7z/7zip` console is downloaded, SHA-verified, and cached privately. No sudo, global pip installation, desktop dialogs, or system package changes are used. Archive traversal, links, devices, privileged modes, ambiguous Windows paths, and size/count overflows are rejected.
+ZIP, supported tar formats, and 7z/BCJ2 are handled without running upstream setup scripts. On Linux, if no compatible native 7zip console exists, an official `ip7z/7zip` console is downloaded, SHA-verified, and cached privately. No sudo, global pip installation, desktop dialogs, or system package changes are used. Archive traversal, links, devices, privileged modes, ambiguous Windows paths, and size/count overflows are rejected.
 
 ## Placement and restoration
 
@@ -56,13 +60,18 @@ Without explicit environment overrides, the only production INI setting changed 
 
 ### Explicit environment-to-INI settings
 
+Windows folds environment variable names to uppercase. The bare `Path`
+setting is ignored there to avoid importing the system executable search path.
+Use `OptiScaler_Plugins_Path` for an explicit plugin directory. Ambiguous
+case-insensitive matches are refused.
+
 The physical `scripts/update_optiscaler_config.py` ports the user's [Decky-Framegen updater contribution](https://github.com/xXJSONDeruloXx/Decky-Framegen/blob/main/defaults/assets/update-optiscaler-config.py), retaining its BSD-3-Clause attribution. It is distributed and SHA-verified with this recipe, not fetched from Framegen at runtime. The three familiar environment formats target **existing, case-sensitive keys**:
 
 - `OptiScaler_Section_Key=value`, for example `OptiScaler_Plugins_LoadAsiPlugins=false`.
 - `Section_Key=value`, for example `Plugins_LoadAsiPlugins=false`.
 - `Key=value`, only when that exact key occurs in exactly one section.
 
-Sections may use their exact spelling or omit `-` and `.`, so `OptiScaler_VSync_Key` and `VSync_Key` target `[V-Sync] Key`. Deterministic priority is **full OptiScaler prefix > section prefix > unique bare key**, independent of environment enumeration order. Conflicting equal-priority aliases and ambiguous normalized section/key matches are refused; unknown keys and ambiguous bare keys are ignored. `PATH` and `Path` remain distinct. Use ordinary DLO environment assignments; no new UI selector or plugin/runner change is needed. Prefer the full prefix to avoid accidental collisions with unrelated ambient variables.
+Sections may use their exact spelling or omit `-` and `.`, so `OptiScaler_VSync_Key` and `VSync_Key` target `[V-Sync] Key`. Deterministic priority is **full OptiScaler prefix > section prefix > unique bare key**, independent of environment enumeration order. Conflicting equal-priority aliases and ambiguous normalized section/key matches are refused. Unknown keys and ambiguous bare keys are ignored. On Linux, `PATH` and `Path` remain distinct. Use ordinary DLO environment assignments. Prefer the full prefix to avoid accidental collisions with unrelated ambient variables.
 
 Overrides are resolved against the existing INI, or the verified upstream template for a new installation, **before** library/plugin placement. The same effective bytes are checked under the installation lock and committed through the ownership transaction. Unsafe/outside-game/symlinked/ambiguous paths are still refused, not repaired. An explicit `LoadAsiPlugins=false` wins over the default and disables ASI loading, including OptiPatcher; it does not omit the mandatory ASI file.
 

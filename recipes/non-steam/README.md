@@ -1,5 +1,8 @@
 # Non-Steam
 
+App Size requires Linux and X11 or XWayland. On Windows the resize action
+logs a skip and returns success without starting a monitor.
+
 Launch-time controls for desktop applications added to Steam. Both dropdowns
 default to **None**, which adds no command or environment overrides. Scaling
 uses native toolkit settings. App Size uses `~/.dlor/run non-steam resize-window`

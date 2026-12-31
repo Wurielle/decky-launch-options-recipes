@@ -96,7 +96,8 @@ def legacy_upgrade(root):
     if not directories:
         raise InstallerError('No fgmod OptiScaler installation found')
     home = Path.home().resolve(strict=True)
-    cache = Path(os.environ.get('OPTISCALER_CACHE_DIR', str(Path(os.environ.get('TMPDIR', '/tmp')) / 'update-optiscaler')))
+    temporary = tempfile.gettempdir() if os.name == 'nt' else os.environ.get('TMPDIR', '/tmp')
+    cache = Path(os.environ.get('OPTISCALER_CACHE_DIR', Path(temporary) / 'update-optiscaler'))
     with artifacts._lock(cache) as cache:
         # Force a current official response, even when cached metadata is warm.
         # This request is deliberately not permitted to fall back offline.

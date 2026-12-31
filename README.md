@@ -163,8 +163,9 @@ commit. Pull request builds validate the generated files without pushing.
   Python source verbatim after a Steam environment cleanup step. This keeps
   pinned commands usable offline with a warm cache.
 
-Use `pnpm test:scripts` to check regeneration and run both entrypoints with
-`--help`. To inspect an individual command without launching the game, run
+Use `pnpm test:scripts` to check regeneration and run every Python entrypoint
+with `--help`. Linux also exercises each Bash adapter. To inspect an individual
+command without launching the game, run
 
 ```sh
 python3 -I -B recipes/<recipe-name>/scripts/<script-name>.py --help
@@ -172,6 +173,28 @@ python3 -I -B recipes/<recipe-name>/scripts/<script-name>.py --help
 
 The Python command runs in a separate process and exits before the runner
 continues the game. Individual commands may require platform-specific host tools.
+
+### Windows recipe commands
+
+DLO can fetch the pinned `recipes/<recipe-name>/scripts/<script-name>.py`
+directly. Pass the installation directory as a single argument to embedded
+CPython 3.14. For example, in PowerShell, with the paths in variables, run
+
+```powershell
+& $pythonExe -IB $scriptPath $gameDirectory
+```
+
+Use the Python file alone for the entrypoint. Bundled commands still verify
+and cache their own pinned dependencies. They use Windows curl for HTTPS.
+Logs are UTF-8 under `%USERPROFILE%\.dlor\logs\<recipe-name>\<script-name>`.
+Linux-only actions report a skip on Windows and exit successfully.
+
+For development, a Windows checkout must exclude the literal wildcard
+directory under `presets/steam`. The catalog builder does not read presets.
+Set `$env:PYTHON` to the full path of the embedded `python.exe` if it is
+outside PATH. Run `pnpm scripts:build` and `pnpm test:scripts` from the root.
+The Windows checks use temporary profiles, local bundle snapshots and
+synthetic directories to exercise no-ops and expected refusals offline.
 
 ### Recipe tests
 

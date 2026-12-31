@@ -1,7 +1,7 @@
 """Recipe-local file ownership. Payloads are verified before reaching this module."""
 from contextlib import contextmanager
 from copy import deepcopy
-import fcntl
+from artifacts import file_lock, linked
 import hashlib
 import json
 import configparser
@@ -28,7 +28,10 @@ def digest(path):
 
 def safe_target(root, relative):
     relative = PurePosixPath(relative)
-    if relative.is_absolute() or not relative.parts or any(part in ("..", ".") or "\\" in part or ":" in part for part in relative.parts):
+    if relative.is_absolute() or not relative.parts or any(
+        part in ("..", ".") or "\\" in part or ":" in part or (os.name == "nt" and os.path.isreserved(part))
+        for part in relative.parts
+    ):
         raise InstallerError("Unsafe installation path")
     current = root
     for part in relative.parts:
@@ -39,7 +42,7 @@ def safe_target(root, relative):
             current = matches[0] if matches else current / part
         else:
             current = current / part
-        if current.is_symlink():
+        if linked(current):
             raise InstallerError("Symlink inside installation directory")
     return current
 
@@ -47,19 +50,16 @@ def safe_target(root, relative):
 def atomic_write(path, data, mode=0o600):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(".dlor-" + secrets.token_hex(12))
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), mode)
     try:
         with os.fdopen(descriptor, "wb") as output:
             output.write(data)
             output.flush()
-            os.fchmod(output.fileno(), mode)
+            if os.name == 'posix':
+                os.fchmod(output.fileno(), mode)
             os.fsync(output.fileno())
         os.replace(temporary, path)
-        directory = os.open(path.parent, os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        sync_directory(path.parent)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -69,7 +69,13 @@ def remove_owned(path):
         path.unlink()
     except FileNotFoundError:
         return
-    descriptor = os.open(path.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+    sync_directory(path.parent)
+
+
+def sync_directory(path):
+    if os.name == 'nt':
+        return  # Windows supports fsync on the temporary file, not directory descriptors.
+    descriptor = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         os.fsync(descriptor)
     finally:
@@ -82,15 +88,16 @@ def game_state(game, state_home, *, asi_only=False, recover=True):
     if not game.is_dir():
         raise InstallerError("Game root is not a directory")
     state_home = Path(state_home)
+    if os.name == 'nt' and any(linked(p) for p in state_home.parents):
+        raise InstallerError("Unsafe state directory parent")
     state_home.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if state_home.is_symlink():
+    if linked(state_home):
         raise InstallerError("State directory is a symlink")
     directory = safe_target(state_home, hashlib.sha256(os.fsencode(game)).hexdigest())
     directory.mkdir(exist_ok=True, mode=0o700)
-    os.chmod(directory, 0o700)
-    lock = os.open(directory / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    if os.name == 'posix':
+        os.chmod(directory, 0o700)
+    with file_lock(directory / "lock"):
         journal = safe_target(directory, "state.json")
         state = json.loads(journal.read_text()) if journal.exists() else {"version": 1, "root": str(game), "files": {}}
         if state.get("version") != 1 or state.get("root") != str(game) or not isinstance(state.get("files"), dict):
@@ -127,8 +134,6 @@ def game_state(game, state_home, *, asi_only=False, recover=True):
         if recover and state.get("transaction"):
             recover_transaction(game, directory, journal, state)
         yield game, directory, journal, state
-    finally:
-        os.close(lock)
 
 
 def save_state(path, state):
@@ -658,6 +663,9 @@ def ini_value(data, section, key, default="auto", *, raw=False):
 
 def configured_path(root, base, value):
     value = value.replace("\\", "/")
+    if os.name == 'nt' and Path(value).is_absolute():
+        relative = Path(value).relative_to(root).as_posix()
+        return root if relative == "." else safe_target(root, relative)
     if value.casefold().startswith("z:/"):
         value = value[2:]
     if re.match(r"^[A-Za-z]:", value):
@@ -715,7 +723,7 @@ def build_plan(game, target, core, *, plugins=None, proxy="dxgi", extra_librarie
             raise InstallerError("Package maps multiple files to one Windows path")
         files[checked.relative_to(game).as_posix()] = source
     for source in sorted(base.rglob("*")):
-        if source.is_symlink():
+        if linked(source):
             raise InstallerError("Symlink in prepared package")
         if not source.is_file():
             continue
@@ -767,7 +775,7 @@ def build_plan(game, target, core, *, plugins=None, proxy="dxgi", extra_librarie
 def package_inventory(directory):
     result = {}
     for path in sorted(directory.rglob("*")):
-        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+        if linked(path) or not (path.is_dir() or path.is_file()):
             raise InstallerError("Unsafe prepared package entry")
         if path.is_file():
             result[path.relative_to(directory).as_posix()] = digest(path)
@@ -782,9 +790,7 @@ def cached_package(asset, cache):
     packages.mkdir(exist_ok=True, mode=0o700)
     directory = safe_target(packages, asset["sha256"])
     receipt = safe_target(packages, asset["sha256"] + ".json")
-    descriptor = os.open(packages / "lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
+    with file_lock(packages / "lock"):
         if directory.is_dir() and receipt.is_file() and receipt.stat().st_size <= 4 * 1024 * 1024:
             try:
                 record = json.loads(receipt.read_text())
@@ -797,8 +803,6 @@ def cached_package(asset, cache):
         extract_archive(archive, directory, cache=cache)
         save_state(receipt, {"sha256": asset["sha256"], "files": package_inventory(directory)})
         return directory
-    finally:
-        os.close(descriptor)
 
 
 def managed_proxy(root, state):

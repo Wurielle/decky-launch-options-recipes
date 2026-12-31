@@ -3,7 +3,9 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -21,6 +23,39 @@ class Response(io.BytesIO):
 
 
 class ArtifactsTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'nt', 'Windows subprocess pipes')
+    def test_windows_tool_pipe_bounds(self):
+        command = [sys.executable, '-IB', '-c']
+        output = io.BytesIO()
+        count = artifacts._run_tool([*command, "import sys; sys.stdout.buffer.write(b'x' * 100000)"],
+                                    limit=100000, output=output)
+        self.assertEqual(count, 100000)
+        self.assertEqual(output.getvalue(), b'x' * count)
+        for stream in ('stdout', 'stderr'):
+            with self.subTest(stream=stream), self.assertRaisesRegex(artifacts.ArtifactError, 'size limit'):
+                artifacts._run_tool([*command, f"import sys; sys.{stream}.buffer.write(b'x' * 100000)"], limit=1)
+        with self.assertRaisesRegex(artifacts.ArtifactError, 'time limit'):
+            artifacts._run_tool([*command, 'import time; time.sleep(10)'], limit=1, deadline=0.01)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows 7-Zip listing')
+    def test_windows_archive_paths_are_validated_before_extraction(self):
+        from contextlib import nullcontext
+        for name in (b'nested\\file.txt', b'..\\outside.txt'):
+            listing = b'Path = ' + name + b'\r\nSize = 1\r\nAttributes = A\r\nEncrypted = -\r\n\r\n'
+            def run(command, *, limit, deadline, output=None):
+                if command[1] == 'l':
+                    return listing
+                self.assertEqual(command[-1], name.decode())
+                return output.write(b'x')
+            with patch.object(artifacts, '_sevenzip', return_value=nullcontext('7z.exe')), \
+                    patch.object(artifacts, '_run_tool', side_effect=run):
+                if name.startswith(b'..'):
+                    with self.assertRaises(artifacts.ArtifactError):
+                        artifacts._extract_7z('fixture.7z', self.root, None)
+                else:
+                    artifacts._extract_7z('fixture.7z', self.root, None)
+                    self.assertEqual((self.root / 'nested/file.txt').read_bytes(), b'x')
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

@@ -1,5 +1,8 @@
 # Decky Launch Options
 
+This updater requires Decky Loader on Linux. On Windows it logs a skip and
+returns success without contacting Decky or downloading a release.
+
 **Auto Update Decky Launch Options** is a global dropdown with no dedicated group
 and **None** as its only default. Select **Regular** or **With store** globally
 to check the latest stable release of `Wurielle/decky-launch-options` before each

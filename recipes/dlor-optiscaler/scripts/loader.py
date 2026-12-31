@@ -11,7 +11,10 @@ def cancel_auxiliary(signum, frame):
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     if active_child is not None:
         try:
-            os.killpg(active_child.pid, signum)
+            if os.name == 'nt':
+                active_child.terminate()
+            else:
+                os.killpg(active_child.pid, signum)
         except ProcessLookupError:
             pass
     # Do not call Popen.wait from a signal handler: a signal can interrupt
@@ -24,7 +27,7 @@ signal.signal(signal.SIGTERM, cancel_auxiliary)
 def run_auxiliary(command):
     global active_child
     active_child = subprocess.Popen(command, stdin=subprocess.DEVNULL,
-                                    start_new_session=True)
+                                    start_new_session=os.name == 'posix')
     try:
         active_child.communicate()
         if active_child.returncode:
@@ -33,7 +36,10 @@ def run_auxiliary(command):
         try:
             active_child.wait(timeout=2)
         except subprocess.TimeoutExpired:
-            os.killpg(active_child.pid, signal.SIGKILL)
+            if os.name == 'nt':
+                active_child.kill()
+            else:
+                os.killpg(active_child.pid, signal.SIGKILL)
             active_child.wait()
         raise
     finally:
@@ -46,10 +52,10 @@ def private_directory(path):
             try: part.mkdir(mode=0o700)
             except FileExistsError: pass
         info = part.lstat()
-        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode) or (os.name == 'nt' and part.is_junction()):
             raise ValueError('unsafe cache directory: ' + str(part))
     info = path.stat()
-    if info.st_uid != os.getuid() or info.st_mode & 0o077:
+    if os.name == 'posix' and (info.st_uid != os.getuid() or info.st_mode & 0o077):
         raise ValueError('source cache must be private and user owned: ' + str(path))
     return path
 
@@ -78,7 +84,8 @@ def verified_file(cache, base, name, digest):
     fd, temporary = tempfile.mkstemp(prefix='.' + name + '.', dir=cache)
     os.close(fd)
     try:
-        run_auxiliary(['curl', '-fL', '--silent', '--show-error', '--connect-timeout', '15',
+        curl = str(pathlib.Path(os.environ['SystemRoot']) / 'System32/curl.exe') if os.name == 'nt' else 'curl'
+        run_auxiliary([curl, '-fL', '--silent', '--show-error', '--connect-timeout', '15',
                        '--max-time', '180', '--proto', '=https', '--tlsv1.2', '-o', temporary,
                        base + name])
         data = pathlib.Path(temporary).read_bytes()

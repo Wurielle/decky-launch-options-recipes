@@ -238,6 +238,9 @@ def action(args, log_path):
     if args and args[0] in ('-h', '--help'):
         print('Usage: DLOR_NON_STEAM_APP_SIZE=fullscreen|WIDTHxHEIGHT resize-window.py [GAME_DIRECTORY]')
         return
+    if os.name == 'nt':
+        print('Skipping window resize on Windows. This action requires Linux and X11/XWayland.')
+        return
     for tool in ('xwininfo', 'xprop'):
         if not shutil.which(tool):
             raise RuntimeError(f'required host command not found: {tool}')

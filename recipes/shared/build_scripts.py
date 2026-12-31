@@ -61,7 +61,9 @@ def build_bundle(directory, recipe, modules, entries, flag):
     pin.write_bytes((json.dumps({'repository': repository, 'revision': revision}, indent=2) + '\n').encode())
     path = directory / 'downloads.json'
     manifest = json.loads(path.read_bytes()) if path.exists() else {'version': 1, 'downloads': {}}
-    runtime = {name: hashlib.sha256((directory / name).read_bytes()).hexdigest() for name in modules}
+    # Hash the LF bytes Git publishes even in a checkout predating .gitattributes.
+    runtime = {name: hashlib.sha256((directory / name).read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+               for name in modules}
     manifest['runtime'] = runtime
     raw = (json.dumps(manifest, indent=2) + '\n').encode()
     path.write_bytes(raw)

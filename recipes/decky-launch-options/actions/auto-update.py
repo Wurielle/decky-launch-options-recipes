@@ -457,6 +457,9 @@ def action(args, log_path):
     if args and args[0] in ('-h', '--help'):
         print('Usage: DLO_UPDATE_VARIANT=regular|with-store auto-update.py [GAME_DIRECTORY]')
         return
+    if os.name == 'nt':
+        print('Skipping DLO auto update on Windows. This action requires Decky Loader on Linux.')
+        return
     try:
         main()
     except Exception as error:

@@ -16,7 +16,6 @@ also propagate, and callers must abort preparation on *any* such failure.
 """
 import hashlib
 from contextlib import contextmanager
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -117,30 +116,48 @@ def _http_chunks(response, *, limit, deadline):
         yield chunk
 
 
+def linked(path):
+    return path.is_symlink() or (os.name == 'nt' and path.is_junction())
+
+
 def _private(path):
     path = Path(path).absolute()
     for parent in reversed((path, *path.parents)):
-        if parent.is_symlink():
+        if linked(parent):
             raise ArtifactError('symlink in private cache path')
         if not parent.exists():
             parent.mkdir(mode=0o700, exist_ok=True)
-        if parent.is_symlink() or not parent.is_dir():
+        if linked(parent) or not parent.is_dir():
             raise ArtifactError('unsafe private cache parent')
-    if not path.is_dir() or path.stat().st_uid != os.getuid():
-        raise ArtifactError('private directory must be owned by current user')
-    os.chmod(path, 0o700)
+    if os.name == 'posix':
+        if path.stat().st_uid != os.getuid():
+            raise ArtifactError('private directory must be owned by current user')
+        os.chmod(path, 0o700)
     return path
+
+
+@contextmanager
+def file_lock(path):
+    if linked(path) or (path.exists() and not path.is_file()):
+        raise ArtifactError('unsafe lock file')
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 @contextmanager
 def _lock(cache):
     cache = _private(cache)
-    fd = os.open(cache / '.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+    with file_lock(cache / '.lock'):
         yield cache
-    finally:
-        os.close(fd)
 
 
 def _atomic_json(path, data):
@@ -332,6 +349,7 @@ def _check_entries(entries):
         name = name[:-1] if is_dir and name.endswith('/') else name
         parts = name.split('/')
         if any(not p or p in ('.', '..') or p.endswith((' ', '.')) or
+               (os.name == 'nt' and os.path.isreserved(p)) or
                any(ord(c) < 32 or ord(c) == 127 for c in p) for p in parts):
             raise ArtifactError('ambiguous archive path')
         if mode & 0o7000 or stat.S_IFMT(mode) not in (0, stat.S_IFREG, stat.S_IFDIR):
@@ -361,7 +379,7 @@ def _check_entries(entries):
 
 def _safe_parent(path):
     for parent in reversed((path, *path.parents)):
-        if parent.is_symlink():
+        if linked(parent):
             raise ArtifactError('symlink in extraction path')
         if not parent.exists():
             parent.mkdir(mode=0o700)
@@ -371,6 +389,17 @@ def _safe_parent(path):
 
 @contextmanager
 def _sevenzip(cache):
+    if os.name == 'nt':
+        # Never execute a tool from the game's working directory.
+        folders = [Path(p) / '7-Zip' for p in (os.getenv('ProgramFiles'), os.getenv('ProgramFiles(x86)')) if p]
+        folders.extend(Path(p) for p in os.get_exec_path() if Path(p).is_absolute())
+        for folder in folders:
+            for name in ('7zz.exe', '7z.exe'):
+                tool = folder / name
+                if tool.is_file() and tool.parent.resolve() != Path.cwd().resolve():
+                    yield tool
+                    return
+        raise ArtifactError('Windows .7z extraction requires 7-Zip in Program Files or on PATH')
     system = shutil.which('7zz') or shutil.which('7z')
     if system:
         yield Path(system)
@@ -392,9 +421,56 @@ def _sevenzip(cache):
         yield tool
 
 
+def _windows_tool(command, limit, output, deadline):
+    # Windows selectors support sockets only. Drain both pipes concurrently
+    # with bounded reads, including when the child floods one of them.
+    import threading
+    data = bytearray()
+    errors = []
+    counts = [0, 0]
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, env={'SystemRoot': os.environ['SystemRoot']}) as process:
+        def drain(pipe, index, maximum):
+            try:
+                while chunk := pipe.read1(65536):
+                    counts[index] += len(chunk)
+                    if counts[index] > maximum:
+                        raise ArtifactError('7zip diagnostic size limit exceeded' if index else '7zip output size limit exceeded')
+                    if not index:
+                        if output is None:
+                            data.extend(chunk)
+                        else:
+                            output.write(chunk)
+            except Exception as error:
+                errors.append(error)
+                process.kill()
+
+        readers = [threading.Thread(target=drain, args=(process.stdout, 0, limit)),
+                   threading.Thread(target=drain, args=(process.stderr, 1, 65536))]
+        for reader in readers:
+            reader.start()
+        try:
+            code = process.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired as error:
+            raise ArtifactError('7zip time limit exceeded') from error
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            for reader in readers:
+                reader.join()
+        if errors:
+            raise errors[0]
+        if code:
+            raise ArtifactError(f'7zip exited with status {code}')
+        return bytes(data) if output is None else counts[0]
+
+
 def _run_tool(command, *, limit, output=None, deadline=None):
     """Bound stdout, stderr and wall time; never give 7zip filesystem output."""
     deadline = min(deadline or float('inf'), time.monotonic() + TOOL_TIMEOUT)
+    if os.name == 'nt':
+        return _windows_tool(command, limit, output, deadline)
     data, errors = bytearray(), bytearray()
     total = 0
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -438,6 +514,7 @@ def _extract_7z(archive, staging, cache):
     with _sevenzip(cache) as tool:
         deadline = time.monotonic() + 15 * 60
         listing = _run_tool([str(tool), 'l', '-slt', '-ba', '-sccUTF-8', '-pDLOR-no-password', '--', str(archive)], limit=MAX_METADATA, deadline=deadline).decode('utf-8')
+        listing = listing.replace('\r\n', '\n')
         entries = []
         for block in listing.strip().split('\n\n'):
             fields = {}
@@ -458,7 +535,8 @@ def _extract_7z(archive, staging, cache):
                 if posix[0] not in ('d', '-') or any(c in posix for c in 'sStT'):
                     raise ArtifactError('unsafe 7zip member type or mode')
                 mode = sum(1 << (8 - i) for i, char in enumerate(posix[1:]) if char != '-')
-            entries.append((fields['Path'], directory, int(fields['Size']), mode, fields))
+            name = fields['Path'].replace('\\', '/') if os.name == 'nt' else fields['Path']
+            entries.append((name, directory, int(fields['Size']), mode, fields))
         _check_entries(entries)
         for name, directory, size, mode, fields in entries:
             target = staging / name
@@ -469,7 +547,7 @@ def _extract_7z(archive, staging, cache):
             # stdout-only extraction means even a deceptive native member table
             # can never create links or files outside our validated destination.
             with target.open('xb') as output:
-                count = _run_tool([str(tool), 'x', '-so', '-bd', '-y', '-spd', '-ssc', '-pDLOR-no-password', '--', str(archive), name],
+                count = _run_tool([str(tool), 'x', '-so', '-bd', '-y', '-spd', '-ssc', '-pDLOR-no-password', '--', str(archive), fields['Path']],
                                   limit=size, output=output, deadline=deadline)
             if count != size:
                 raise ArtifactError('7zip member size mismatch')
@@ -483,7 +561,7 @@ def extract_archive(archive: Path, destination: Path, *, cache: Path | None = No
     formats and damaged archives fail without publishing any partial directory.
     """
     archive, destination = Path(archive).absolute(), Path(destination).absolute()
-    if destination.is_symlink() or (destination.exists() and (not destination.is_dir() or any(destination.iterdir()))):
+    if linked(destination) or (destination.exists() and (not destination.is_dir() or any(destination.iterdir()))):
         raise ArtifactError('extraction destination must be absent or empty')
     _safe_parent(destination.parent)
     if archive.is_symlink() or not archive.is_file() or archive.stat().st_size > MAX_DOWNLOAD:
@@ -529,6 +607,8 @@ def extract_archive(archive: Path, destination: Path, *, cache: Path | None = No
                             _copy_member(source, target, member.size, member.mode)
                     else:
                         raise ArtifactError('unsupported archive entry')
+        if os.name == 'nt' and destination.exists():
+            destination.rmdir()  # Windows cannot replace even an empty directory.
         os.replace(staging, destination)
     finally:
         shutil.rmtree(staging, ignore_errors=True)

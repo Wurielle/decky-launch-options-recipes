@@ -156,7 +156,14 @@ class DiscoveryTests(unittest.TestCase):
         other_game = Path(self.temp.name) / "Different install"
         other_game.mkdir()
         (other_game / "OptiScaler.ini").touch()
-        (other_game / "link").symlink_to(self.root, target_is_directory=True)
+        if sys.platform == "win32":
+            # Junctions need no developer-mode symlink privilege.
+            import _winapi
+            _winapi.CreateJunction(str(other_game), str(self.root / "link"))
+            with self.assertRaises(discovery.DiscoveryError):
+                discovery.safe_path(self.root, "link/OptiScaler.ini")
+        else:
+            (other_game / "link").symlink_to(self.root, target_is_directory=True)
         self.assertIsNone(discovery.discover_ini(self.root))
         self.assertEqual(discovery.discover_game_directory(self.root, []), game.parent)
 

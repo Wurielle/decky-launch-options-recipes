@@ -16,6 +16,14 @@ spec.loader.exec_module(updater)
 
 
 class ConfigTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows environment names are case insensitive")
+    def test_windows_path_is_not_a_plugin_override(self):
+        data = b"[Plugins]\nPath=auto\n"
+        with patch.dict(os.environ, {"PATH": r"C:\Windows;C:\bin"}, clear=True):
+            self.assertEqual(updater.resolve_overrides(data), {})
+            os.environ["OptiScaler_Plugins_Path"] = "custom"
+            self.assertEqual(updater.resolve_overrides(data), {("Plugins", "Path"): "custom"})
+
     def test_three_formats_normalization_priority_and_case(self):
         data = b"[V-Sync]\nMode=auto\nUnique=old\nPath=old\nPATH=old\n[Other]\nMode=other\n"
         env = {"Mode": "ambiguous", "Unique": "bare", "VSync_Unique": "section", "OptiScaler_VSync_Unique": "full", "VSync_Mode": "section", "OptiScaler_VSync_Path": "mixed", "PATH": "caps", "Unknown": "ignored", "OptiScaler_Other_Unknown": "ignored"}
@@ -44,6 +52,7 @@ class ConfigTests(unittest.TestCase):
             original = b"\xef\xbb\xbf[User]\r\nKey=old\r\n"
             ini.write_bytes(original)
             ini.chmod(0o640)
+            mode = ini.stat().st_mode
             with patch.dict(os.environ, {}, clear=True):
                 updater.update_optiscaler_config(ini)
             self.assertEqual(ini.read_bytes(), original)
@@ -51,5 +60,5 @@ class ConfigTests(unittest.TestCase):
             with patch.dict(os.environ, {"Key": "secret-value"}, clear=True), contextlib.redirect_stdout(output):
                 updater.update_optiscaler_config(ini)
             self.assertEqual(ini.read_bytes(), original.replace(b"Key=old", b"Key=secret-value"))
-            self.assertEqual(ini.stat().st_mode & 0o7777, 0o640)
+            self.assertEqual(ini.stat().st_mode, mode)
             self.assertNotIn("secret-value", output.getvalue())

@@ -28,7 +28,8 @@ class ActionTests(unittest.TestCase):
         self.dll = self.game / 'dinput8.dll'
         self.cache = self.home / 'cache'
         self.version = self.cache / 'v1'
-        environment = patch.dict(os.environ, HOME=str(self.home), REFRAMEWORK_CACHE_DIR=str(self.cache))
+        environment = patch.dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home),
+                                 REFRAMEWORK_CACHE_DIR=str(self.cache))
         environment.start()
         self.addCleanup(environment.stop)
 
@@ -81,12 +82,17 @@ class ActionTests(unittest.TestCase):
     def test_uninstall_preserves_other_files_and_refuses_directories(self):
         def uninstall(status):
             result = subprocess.run([sys.executable, '-I', '-B', str(SCRIPTS / 'uninstall.py'), str(self.exe)],
-                                    capture_output=True, text=True)
+                                    capture_output=True, encoding='utf-8')
             self.assertEqual(result.returncode, status, result.stderr)
         self.dll.mkdir()
         uninstall(1)
         self.dll.rmdir()
-        self.dll.symlink_to(self.exe)
+        try:
+            self.dll.symlink_to(self.exe)
+        except OSError as error:
+            if getattr(error, 'winerror', None) != 1314:
+                raise
+            self.dll.write_bytes(b'fixture')
         uninstall(0)
         uninstall(0)
         self.assertFalse(self.dll.is_symlink())

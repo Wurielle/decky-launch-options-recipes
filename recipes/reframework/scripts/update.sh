@@ -24,7 +24,7 @@ def _open_log(recipe, script):
         folder = folder / part
         folder.mkdir(mode=0o700, exist_ok=True)
         info = folder.lstat()
-        if folder.is_symlink() or not folder.is_dir() or (
+        if folder.is_symlink() or (os.name == 'nt' and folder.is_junction()) or not folder.is_dir() or (
             os.name == 'posix' and (info.st_uid != os.getuid() or info.st_mode & 0o022)
         ):
             raise OSError(f'unsafe log directory: {folder}')
@@ -52,7 +52,8 @@ class _ConsoleLog:
 
     def write(self, text):
         try:
-            self.console.write(text)
+            if self.console is not None:
+                self.console.write(text)
         except (OSError, UnicodeError):
             pass
         if self.log is not None:
@@ -73,6 +74,11 @@ class _ConsoleLog:
 
 
 def _run(recipe, script, action):
+    # DLO captures pipes. Avoid losing a whole diagnostic to the Windows code page.
+    if os.name == 'nt':
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, 'reconfigure'):
+                stream.reconfigure(encoding='utf-8', errors='replace')
     log = path = None
     try:
         log, path = _open_log(recipe, script)
@@ -210,7 +216,8 @@ def update(destination):
     directory = Path(root) / version
     for folder in (directory.parent, directory):
         folder.mkdir(parents=True, mode=0o700, exist_ok=True)
-        if folder.is_symlink() or (os.name == 'posix' and folder.stat().st_uid != os.getuid()):
+        if folder.is_symlink() or (os.name == 'nt' and folder.is_junction()) or (
+                os.name == 'posix' and folder.stat().st_uid != os.getuid()):
             raise ValueError(f'Unsafe cache directory: {folder}')
     cached = prepare(directory, version)
     # Stage beside the destination so a failed copy cannot truncate the game DLL.

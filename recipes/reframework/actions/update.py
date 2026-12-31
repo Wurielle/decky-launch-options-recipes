@@ -83,7 +83,8 @@ def update(destination):
     directory = Path(root) / version
     for folder in (directory.parent, directory):
         folder.mkdir(parents=True, mode=0o700, exist_ok=True)
-        if folder.is_symlink() or (os.name == 'posix' and folder.stat().st_uid != os.getuid()):
+        if folder.is_symlink() or (os.name == 'nt' and folder.is_junction()) or (
+                os.name == 'posix' and folder.stat().st_uid != os.getuid()):
             raise ValueError(f'Unsafe cache directory: {folder}')
     cached = prepare(directory, version)
     # Stage beside the destination so a failed copy cannot truncate the game DLL.
