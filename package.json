@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "build": "rollup -c",
-    "recipes:build": "tsc -p tsconfig.recipes.json && node .generated/recipes-build/scripts/build-recipes.js",
+    "scripts:build": "python3 -I -B recipes/shared/build_scripts.py",
+    "test:scripts": "python3 -I -B scripts/test-recipe-scripts.py -v",
+    "recipes:build": "pnpm scripts:build && tsc -p tsconfig.recipes.json && node .generated/recipes-build/scripts/build-recipes.js",
     "recipes:check": "pnpm recipes:build && git diff --exit-code -- recipes.json store.json",
     "test:store": "tsc -p tsconfig.recipes.json && node --test scripts/test-store.mjs",
     "watch": "rollup -c -w",

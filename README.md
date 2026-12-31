@@ -135,6 +135,44 @@ If you want to create a recipe, add either `recipes/<my-recipe-name>.ts` or `rec
 single object that satisfies the `Recipe` type. Use the directory form when the recipe has supporting files such as
 scripts.
 
+### Python recipe scripts
+
+Write each command in `recipes/<recipe-name>/actions/<script-name>.py`. Define
+`action(args, log_path)` and return an integer exit status or `None` for success.
+The runner passes the game installation directory as the first argument. It can
+be empty, so validate it before using it as a path. The optional log path is for
+background tasks that outlive the command. Regular output and errors are logged
+automatically, with the newest ten logs kept per command.
+
+Use `actions/common.py` for code shared between a recipe's actions. Commands that
+load a verified multi-file bundle use `actions/bundle.py`, `actions/source.json`
+and a recipe-local `scripts/update-source-hashes.py` generator. Its runtime pin
+can differ from the catalog revision. Follow the recipe's instructions when
+changing those pinned modules.
+
+`pnpm recipes:build` runs `pnpm scripts:build` automatically before compiling
+the recipes and generating the catalogs. Run `pnpm scripts:build` on its own
+to refresh only the scripts. On push, GitHub Actions commits any new or changed
+entrypoints and updated download manifests before pinning the catalogs to that
+commit. Pull request builds validate the generated files without pushing.
+
+- `scripts/<script-name>.py` is a standalone Python command. A runner can
+  download this file alone and run it with `python3 -I -B`.
+- `scripts/<script-name>.sh` is the Linux compatibility file. The installed
+  launcher fetches just one shell file, so the generator includes the same
+  Python source verbatim after a Steam environment cleanup step. This keeps
+  pinned commands usable offline with a warm cache.
+
+Use `pnpm test:scripts` to check regeneration and run both entrypoints with
+`--help`. To inspect an individual command without launching the game, run
+
+```sh
+python3 -I -B recipes/<recipe-name>/scripts/<script-name>.py --help
+```
+
+The Python command runs in a separate process and exits before the runner
+continues the game. Individual commands may require platform-specific host tools.
+
 ### Recipe tests
 
 Keep recipe-specific tests under `recipes/<name>/tests/`. Run discovery from the
@@ -158,8 +196,8 @@ hosted in the same repository as `recipes.json`. Use it in launch options:
 ~/.dlor/run <recipe-name> <script-name> [commit-sha] -- %command%
 ```
 
-The script lives at `recipes/<recipe-name>/scripts/<script-name>.sh`; omit `.sh`
-from the command. A full commit SHA pins the version and enables command caching
+The Linux launcher downloads `recipes/<recipe-name>/scripts/<script-name>.sh`.
+Omit the extension from the command. A full commit SHA pins the version and enables command caching
 under `~/.dlor/cache/commands/`. Cache keys include the exact repository, full SHA,
 recipe, and script. Warm pinned commands run without a network request, including
 offline. Before execution the runner checks SHA-256 on a private copy; missing or
@@ -222,6 +260,6 @@ the matching environment variable and fails when a required variable is missing.
 
 The GitHub workflow provides the source repository owner, repository name, and commit as
 `RECIPE_REPOSITORY_OWNER`, `RECIPE_REPOSITORY_NAME`, and `RECIPE_COMMIT_SHA`. This allows recipes to reference files
-from the exact repository revision that generated `recipes.json`. Pull requests generate the file for validation; the
-push workflow commits both generated catalogs because their contents depend on the source commit SHA.
+from the exact repository revision containing the generated scripts. The workflow
+pushes the script and catalog commits together after validation.
 `RECIPE_BRANCH` supplies the source branch recorded in `store.json`.

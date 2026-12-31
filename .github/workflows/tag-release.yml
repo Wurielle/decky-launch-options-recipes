@@ -44,12 +44,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Commit generated recipe scripts before pinning the catalog
+        run: bash .github/scripts/commit-recipe-scripts.sh
+
       - name: Build recipes.json and store.json
         env:
           RECIPE_REPOSITORY_OWNER: ${{ github.repository_owner }}
           RECIPE_REPOSITORY_NAME: ${{ github.event.repository.name }}
           RECIPE_BRANCH: ${{ github.ref_name }}
         run: RECIPE_COMMIT_SHA="$(git rev-parse HEAD)" pnpm recipes:build
+
+      - name: Verify standalone Python commands and Linux compatibility
+        run: pnpm test:scripts
 
       - name: Determine release version
         uses: cycjimmy/semantic-release-action@v6
@@ -72,15 +78,12 @@ jobs:
           fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
           JS
 
-      - name: Commit release inputs
+      - name: Commit release inputs and push generated files
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
           git add package.json recipes.json store.json
-          if git diff --cached --quiet; then
-            exit 0
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): update package version and recipes"
           fi
-          git commit -m "chore(release): update package version and recipes"
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Publish tag

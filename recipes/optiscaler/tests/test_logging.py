@@ -30,6 +30,8 @@ class OptiScalerLoggingTests(ScriptLoggingFixture):
         runtime = self.root / "recipes/dlor-optiscaler/scripts"
         runtime.mkdir(parents=True)
         source = ROOT / "recipes/dlor-optiscaler/scripts"
+        shutil.copytree(ROOT / 'recipes/shared', self.root / 'recipes/shared')
+        shutil.copytree(source.parent / 'actions', runtime.parent / 'actions')
         for name in ("loader.py", "artifacts.py", "game_discovery.py",
                      "update_optiscaler_config.py", "nightly.py", "downloads.json",
                      "update-source-hashes.py"):

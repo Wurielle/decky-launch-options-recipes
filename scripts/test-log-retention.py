@@ -2,32 +2,46 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = {
-    "run": ROOT / "defaults/dlor-run.sh",
-    "decky-launch-options/auto-update": ROOT / "recipes/decky-launch-options/scripts/auto-update.sh",
-    "optiscaler/update-nightly": ROOT / "recipes/optiscaler/scripts/update-nightly.sh",
-    "reframework/update": ROOT / "recipes/reframework/scripts/update.sh",
-    "reframework/uninstall": ROOT / "recipes/reframework/scripts/uninstall.sh",
-}
+SCRIPTS = {"run": ROOT / "defaults/dlor-run.sh"}
+for wrapper in sorted((ROOT / "recipes").glob("*/scripts/*.sh")):
+    SCRIPTS[f"{wrapper.parents[1].name}/{wrapper.stem}"] = wrapper
 
 
 class LogRetentionTests(unittest.TestCase):
-    def run_script(self, folder, home, **environment):
-        env = dict(os.environ, HOME=str(home), **environment)
+    def run_script(self, folder, home, *, fail_cleanup=False):
+        env = dict(os.environ, HOME=str(home))
+        if fail_cleanup and folder == "run":
+            binary = home / "bin"
+            binary.mkdir()
+            rm = binary / "rm"
+            rm.write_text("#!/bin/bash\necho 'deletion failed' >&2\nexit 1\n")
+            rm.chmod(0o755)
+            env["PATH"] = f"{binary}:{env['PATH']}"
         env["SYSTEM_PATH"] = env["PATH"]
         if folder == "run":
             # Invalid recipe skips network access and still launches the game.
             args = ["../invalid", "script", "--", "bash", "-c", "echo game-ran"]
         else:
             args = ["--help"]
-        result = subprocess.run(["bash", "-s", "--", *args],
-                                input=SCRIPTS[folder].read_text(), env=env,
-                                capture_output=True, text=True, timeout=15)
+        if fail_cleanup and folder != "run":
+            # Simulate a filesystem error without changing the generated action.
+            command = [sys.executable, "-I", "-B", "-", str(SCRIPTS[folder].with_suffix(".py")), *args]
+            source = """import runpy, sys
+from unittest.mock import patch
+sys.argv.pop(0)
+with patch('pathlib.Path.unlink', side_effect=OSError('deletion failed')):
+    runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+        else:
+            command = ["bash", "-s", "--", *args]
+            source = SCRIPTS[folder].read_text()
+        result = subprocess.run(command, input=source, env=env, capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("game-ran" if folder == "run" else "Usage:", result.stdout)
         return result
@@ -80,15 +94,8 @@ class LogRetentionTests(unittest.TestCase):
                 home = Path(temp)
                 directory = home / ".dlor/logs" / folder
                 self.seed_logs(directory, 10)
-                bin_dir = home / "bin"
-                bin_dir.mkdir()
-                rm = bin_dir / "rm"
-                rm.write_text("#!/bin/bash\necho 'deletion failed' >&2\nexit 1\n")
-                rm.chmod(0o755)
-
-                result = self.run_script(folder, home, PATH=f"{bin_dir}:{os.environ['PATH']}")
-
-                self.assertIn("could not remove old logs", result.stdout)
+                result = self.run_script(folder, home, fail_cleanup=True)
+                self.assertIn("could not remove old logs", result.stdout + result.stderr)
                 logs = sorted(directory.glob("*.log"))
                 self.assertEqual(len(logs), 11)
                 self.assertIn("could not remove old logs", logs[-1].read_text())

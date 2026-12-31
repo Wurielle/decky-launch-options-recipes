@@ -18,8 +18,11 @@ class LauncherTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.home = self.root / 'home'
         self.home.mkdir()
-        self.scripts = self.root / 'scripts'
-        self.scripts.mkdir()
+        self.scripts = self.root / 'recipes/dlor-optiscaler/scripts'
+        self.scripts.mkdir(parents=True)
+        shutil.copytree(SCRIPTS.parents[1] / 'shared', self.root / 'recipes/shared')
+        shutil.copytree(SCRIPTS.parent / 'actions', self.scripts.parent / 'actions')
+        (self.root / 'recipes/optiscaler/scripts').mkdir(parents=True)
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         self.trace = self.root / 'trace.json'
@@ -67,7 +70,7 @@ def main(argv=None):
         for name in ('artifacts.py', 'game_discovery.py', 'update_optiscaler_config.py'):
             (self.scripts / name).write_text('FIXTURE = True\n')
 
-    def test_physical_loader_and_no_inline_python(self):
+    def test_python_commands_and_physical_loader(self):
         loader = SCRIPTS / 'loader.py'
         self.assertTrue(loader.is_file(), 'physical loader.py is missing')
         metadata = self.generate()
@@ -77,22 +80,30 @@ def main(argv=None):
         self.assertEqual(manifest['runtime']['loader.py'], hashlib.sha256((self.scripts / 'loader.py').read_bytes()).hexdigest())
         self.assertNotIn('SOURCE_SHA256', loader.read_text())
         self.assertEqual(loader.read_bytes(), (self.scripts / 'loader.py').read_bytes())
-        for name in ('install.sh', 'uninstall.sh'):
-            shell = (self.scripts / name).read_text()
-            self.assertIn('host python3 -I -B "$private_work/loader.py" "$entry_name" "$@"', shell)
-            self.assertNotIn('python3 -I -B -c', shell)
-            self.assertNotIn('import hashlib', shell)
-            self.assertNotIn('eval ', shell)
-            self.assertNotIn('<<', shell)
+        for name in ('install', 'uninstall'):
+            command = (self.scripts / (name + '.py')).read_text()
+            self.assertIn("sys.executable, '-I', '-B', str(loader)", command)
+            self.assertIn(command, (self.scripts / (name + '.sh')).read_text())
+            result = subprocess.run([sys.executable, '-I', '-B', str(self.scripts / (name + '.py')), str(self.game)],
+                                    env=self.env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(json.loads(self.trace.read_text())['argv'], [name, str(self.game)])
 
-    def test_bootstrap_rejects_malformed_stat_mode_before_fetch(self):
+    def test_bootstrap_refuses_writable_cache_ancestor_before_fetch(self):
         self.generate()
-        (self.bin / 'stat').write_text('#!/bin/bash\nprintf "%s:bogus\\n" "$EUID"\n')
-        (self.bin / 'stat').chmod(0o755)
+        cache = self.home / '.dlor/cache'
+        cache.mkdir(parents=True)
+        cache.chmod(0o777)
         result = self.run_script('install.sh', self.game)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse(self.fetches.exists())
         self.assertFalse(self.trace.exists())
+
+    def inject(self, before, replacement, name='install.sh'):
+        path = self.scripts / name
+        source = path.read_text()
+        self.assertIn(before, source)
+        path.write_text(source.replace(before, replacement))
 
     def test_loader_transfer_failure_never_publishes_or_executes(self):
         self.generate()
@@ -116,14 +127,12 @@ def main(argv=None):
 
     def test_loader_rechecks_readonly_manifest_snapshot_before_module_fetch(self):
         self.generate()
-        (self.bin / 'python3').write_text('''#!/bin/bash
-[[ $(/usr/bin/stat -c %a "$DLOR_OPTISCALER_MANIFEST") == 400 ]] || exit 90
-[[ $(/usr/bin/stat -c %a "${@: -3:1}") == 400 ]] || exit 91
-chmod u+w "$DLOR_OPTISCALER_MANIFEST" || exit
-printf ' ' >> "$DLOR_OPTISCALER_MANIFEST"
-exec /usr/bin/python3 "$@"
-''')
-        (self.bin / 'python3').chmod(0o755)
+        self.inject("        return _child([sys.executable", """
+        assert manifest.stat().st_mode & 0o777 == 0o400
+        assert loader.stat().st_mode & 0o777 == 0o400
+        manifest.chmod(0o600)
+        manifest.write_bytes(manifest.read_bytes() + b' ')
+        return _child([sys.executable""")
         result = self.run_script('install.sh', self.game)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('manifest snapshot checksum mismatch', result.stdout + result.stderr)
@@ -190,11 +199,10 @@ exec /usr/bin/python3 "$@"
 
     def test_private_loader_snapshot_is_reverified_before_execution(self):
         self.generate()
-        (self.bin / 'cp').write_text('#!/bin/bash\n/usr/bin/cp "$@" || exit\nprintf \'raise Exception("UNVERIFIED-SNAPSHOT")\\n\' > "${@: -1}"\n')
-        (self.bin / 'cp').chmod(0o755)
+        self.inject('snapshot.write_bytes(data)', "snapshot.write_bytes(b'UNVERIFIED-SNAPSHOT')")
         result = self.run_script('install.sh', self.game)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('snapshot checksum mismatch', result.stdout)
+        self.assertIn('snapshot checksum mismatch', result.stdout + result.stderr)
         self.assertNotIn('UNVERIFIED-SNAPSHOT', result.stdout + result.stderr)
         self.assertFalse(self.trace.exists())
         cache = self.home / '.dlor/cache/dlor-optiscaler/source' / REVISION
@@ -212,8 +220,7 @@ exec /usr/bin/python3 "$@"
         self.assertFalse(self.fetches.exists())
         self.assertEqual(outside.read_text(), 'foreign bytes')
         (cache / 'loader.py').unlink()
-        (self.bin / 'stat').write_text('#!/bin/bash\nprintf "%s:700\\n" "$((EUID + 1))"\n')
-        (self.bin / 'stat').chmod(0o755)
+        self.inject('info.st_uid != os.getuid()', 'info.st_uid != os.getuid() + 1', 'uninstall.sh')
         result = self.run_script('uninstall.sh', self.game)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.fetches.exists())
@@ -280,22 +287,11 @@ exec /usr/bin/python3 "$@"
         self.env.update(HOME=str(renamed), STEAM_RUNTIME='/steam/runtime',
                         LD_LIBRARY_PATH='/steam/lib', SYSTEM_LD_LIBRARY_PATH='',
                         PYTHONHOME='/steam/python', PYTHONPATH='/steam/modules')
-        for tool in ('readlink', 'stat', 'mkdir', 'mktemp', 'mv', 'cp', 'sha256sum', 'rm'):
-            (self.bin / tool).write_text(f'''#!{sys.executable} -I
-import os, pathlib, sys
-assert 'LD_PRELOAD' not in os.environ
-assert 'PYTHONHOME' not in os.environ and 'PYTHONPATH' not in os.environ
-assert not os.environ.get('STEAM_RUNTIME', '').startswith('/')
-assert os.environ['PATH'] == os.environ['SYSTEM_PATH']
-assert os.environ.get('LD_LIBRARY_PATH', '') == os.environ.get('SYSTEM_LD_LIBRARY_PATH', '')
-if {tool!r} == 'sha256sum': assert len(sys.argv) == 1, 'hash filenames only via stdin'
-if {tool!r} == 'mv':
-    source, target = map(pathlib.Path, sys.argv[-2:])
-    assert source.parent.parent == target.parent, 'publication must stay on cache filesystem'
-    assert source.read_bytes() == (pathlib.Path(os.environ['FIXTURE_SCRIPTS']) / target.name).read_bytes()
-os.execv('/usr/bin/{tool}', ['{tool}', *sys.argv[1:]])
-''')
-            (self.bin / tool).chmod(0o755)
+        self.inject('temporary.replace(cached)', """assert temporary.parent.parent == cached.parent
+        assert temporary.read_bytes() == (Path(os.environ['FIXTURE_SCRIPTS']) / name).read_bytes()
+        assert 'PYTHONHOME' not in os.environ and 'PYTHONPATH' not in os.environ
+        assert os.environ.get('LD_LIBRARY_PATH', '') == os.environ.get('SYSTEM_LD_LIBRARY_PATH', '')
+        temporary.replace(cached)""")
         result = self.run_script('install.sh', self.game)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(self.trace.exists())
@@ -304,8 +300,8 @@ os.execv('/usr/bin/{tool}', ['{tool}', *sys.argv[1:]])
 
     def test_verified_snapshot_survives_cache_change_after_copy(self):
         self.generate()
-        (self.bin / 'cp').write_text('#!/bin/bash\n/usr/bin/cp "$@" || exit\nprintf \'raise Exception("MUTABLE-CACHE-EXECUTED")\\n\' > "${@: -2:1}"\n')
-        (self.bin / 'cp').chmod(0o755)
+        self.inject("snapshot.write_bytes(data)", """snapshot.write_bytes(data)
+    cached.write_bytes(b'raise Exception("MUTABLE-CACHE-EXECUTED")')""")
         result = self.run_script('install.sh', self.game)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(self.trace.exists())
@@ -319,7 +315,8 @@ os.execv('/usr/bin/{tool}', ['{tool}', *sys.argv[1:]])
             shutil.copyfile(SCRIPTS / 'nightly.py', self.scripts / 'nightly.py')
         if not (self.scripts / 'loader.py').exists():
             shutil.copyfile(SCRIPTS / 'loader.py', self.scripts / 'loader.py')
-        result = subprocess.run([sys.executable, '-I', '-B', str(self.scripts / updater.name), '--source-revision', REVISION],
+        result = subprocess.run([sys.executable, '-I', '-B', str(self.scripts / updater.name), '--source-revision', REVISION,
+                                 '--source-repository', 'Wurielle/decky-launch-options-recipes'],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return json.loads(result.stdout)
@@ -772,7 +769,7 @@ os.execv('/usr/bin/sha256sum', ['sha256sum', *sys.argv[1:]])
         self.generate()
         self.assertEqual(before, {name: (self.scripts / name).read_bytes() for name in before})
         for name in before:
-            self.assertIn(b'MANIFEST_SHA256=', before[name])
+            self.assertIn(b'MANIFEST_SHA256 = ', before[name])
             self.assertNotIn(b'SOURCE_SHA256', before[name])
             self.assertNotIn(b'ENTRY_SHA256', before[name])
             result = subprocess.run(['bash', '-n', str(self.scripts / name)], capture_output=True, text=True)
@@ -788,11 +785,7 @@ os.execv('/usr/bin/sha256sum', ['sha256sum', *sys.argv[1:]])
         self.assertEqual(parsed["prefix"], ["~/.dlor/run", "optiscaler", "update-nightly", REVISION, "--"])
         self.assertNotIn("python", nightly["on"])
         recipe = self.fixture_recipe()
-        import runpy
-        generator = runpy.run_path(str(self.scripts / 'update-source-hashes.py'))
-        import hashlib
-        digest = hashlib.sha256((self.scripts / 'downloads.json').read_bytes()).hexdigest()
-        (self.scripts / 'update-nightly.sh').write_text(generator['render_entry']('upgrade', digest))
+        shutil.copyfile(self.root / 'recipes/optiscaler/scripts/update-nightly.sh', self.scripts / 'update-nightly.sh')
         for enabled in (True, False):
             final, env, variables = self.consumer_launch(recipe, self.game_command('nightly literal'), 'install' if enabled else 'uninstall', helpers=(nightly,))
             result = subprocess.run(final, env=env, capture_output=True, text=True, timeout=20)
@@ -911,7 +904,7 @@ os.execv('/usr/bin/sha256sum', ['sha256sum', *sys.argv[1:]])
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.trace.exists())
         self.assertFalse(self.fetches.exists())
-        self.assertIn('unsafe cache', result.stdout)
+        self.assertIn('unsafe cache', result.stdout + result.stderr)
 
     def test_invalid_revision_repository_and_digest_are_rejected(self):
         self.generate()
@@ -960,13 +953,11 @@ os.execv('/usr/bin/sha256sum', ['sha256sum', *sys.argv[1:]])
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 logs = list((self.home / '.dlor/logs/dlor-optiscaler' / name).glob('*.log'))
                 self.assertEqual(len(logs), 1)
-                self.assertIn(f'DLOR OptiScaler {name} exit status: 2', logs[0].read_text())
+                self.assertIn(f'dlor-optiscaler/{name} finished with exit status 2', logs[0].read_text())
 
     def test_failed_logger_falls_back_to_console_without_stopping_game(self):
         recipe = self.fixture_recipe()
-        # Only fail the recipe's tee, not the unchanged runner's independent tee.
-        (self.bin / 'tee').write_text('#!/bin/bash\ncase "$*" in *dlor-optiscaler*) exit 1;; esac\nexec /usr/bin/tee "$@"\n')
-        (self.bin / 'tee').chmod(0o755)
+        self.inject('self.log.write(text)', "raise OSError('fixture full log')")
         final, env, _ = self.consumer_launch(recipe, self.game_command())
         result = subprocess.run(final, env=env, capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 23, result.stdout + result.stderr)
@@ -1069,14 +1060,14 @@ os.execv('/usr/bin/sha256sum', ['sha256sum', *sys.argv[1:]])
         cache.chmod(0o755)
         result = self.run_script('install.sh', self.game)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('source cache must be private', result.stdout)
+        self.assertIn('source cache must be private', result.stdout + result.stderr)
         cache.chmod(0o700)
         outside = self.root / 'foreign.py'
         outside.write_text('foreign bytes')
         (cache / 'installer.py').symlink_to(outside)
         result = self.run_script('install.sh', self.game)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('unsafe source cache file', result.stdout)
+        self.assertIn('unsafe source cache file', result.stdout + result.stderr)
         self.assertEqual(outside.read_text(), 'foreign bytes')
         self.assertFalse(self.fetches.exists())
 
@@ -1089,7 +1080,7 @@ os.execv('/usr/bin/sha256sum', ['sha256sum', *sys.argv[1:]])
                 self.assertEqual(result.returncode, 7, result.stdout + result.stderr)
                 logs = list((self.home / '.dlor/logs/dlor-optiscaler' / action).glob('*.log'))
                 self.assertEqual(len(logs), 1)
-                self.assertIn(f'{action} exit status: 7', logs[0].read_text())
+                self.assertIn(f'{action} finished with exit status 7', logs[0].read_text())
 
     def test_source_loader_cancels_only_its_auxiliary_download(self):
         import signal

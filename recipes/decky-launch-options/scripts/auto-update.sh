@@ -1,70 +1,109 @@
 #!/usr/bin/env bash
-# Keep this bootstrap self-contained: Steam downloads this script into bash -s.
-# These scripts run host tools only; keep Steam's libraries and overlay out of them.
-# Use builtins before the first subprocess, including logging setup (bash -s safe).
-unset LD_PRELOAD
-if [[ "${STEAM_RUNTIME:-}" == /* ]]; then
+# Generated Linux compatibility copy. The installed runner downloads only this file.
+unset LD_PRELOAD PYTHONHOME PYTHONPATH
+if [[ ${STEAM_RUNTIME:-} == /* ]]; then
     export LD_LIBRARY_PATH="${SYSTEM_LD_LIBRARY_PATH:-}"
     export PATH="${SYSTEM_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
     unset STEAM_RUNTIME
 fi
-readonly RECIPE_NAME="decky-launch-options"
-readonly SCRIPT_NAME="auto-update"
-log_dir="${HOME}/.dlor/logs/$RECIPE_NAME/$SCRIPT_NAME"
-printf -v log_timestamp '%(%Y-%m-%dT%H-%M-%S)T' -1
-log_timestamp+=".${EPOCHREALTIME##*.}"
-log_file="$log_dir/$log_timestamp.log"
-if mkdir -p -- "$log_dir" && command -v tee >/dev/null 2>&1 && : >> "$log_file"; then
-    # Keep draining output even if a log write or the console fails.
-    exec > >(tee --output-error=warn -a -- "$log_file") 2>&1
-    # Timestamped filenames sort oldest first; keep the latest 10 per folder.
-    # Stay self-contained for scripts downloaded separately, including bash -s.
-    (
-        export LC_ALL=C
-        shopt -s nullglob
-        logs=()
-        for candidate in "$log_dir/"*.log; do
-            if [[ -f "$candidate" && ! -L "$candidate" ]]; then
-                logs+=("$candidate")
-            fi
-        done
-        excess=$(( ${#logs[@]} - 10 ))
-        if (( excess > 0 )); then
-            rm -f -- "${logs[@]:0:excess}" ||
-                printf 'Warning: could not remove old logs in %s; continuing.\n' "$log_dir" >&2
-        fi
-    )
-else
-    printf 'Warning: could not enable logging to %s; continuing.\n' "$log_file" >&2
-fi
+exec python3 -I -B - "$@" <<'DLOR_PYTHON'
+#!/usr/bin/env python3
+# Generated from recipes/decky-launch-options/actions and recipes/shared. Do not edit.
+"""Common runtime for single-file recipe commands. No checkout or pip required."""
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import sys
+import traceback
 
-set -Eeuo pipefail
-trap 'printf "Error: %s line %s: %s (exit %s)\n" "$RECIPE_NAME/$SCRIPT_NAME" "$LINENO" "$BASH_COMMAND" "$?" >&2' ERR
 
-on_exit() {
-    local status=$?
-    # A cleanup error must not skip other cleanup or hide the original status.
-    set +e
-    if declare -F cleanup >/dev/null; then
-        cleanup
-    fi
-    printf '%s finished with exit status %s.\n' "$RECIPE_NAME/$SCRIPT_NAME" "$status"
-    exit "$status"
-}
-trap on_exit EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-printf 'Starting %s\n' "$RECIPE_NAME/$SCRIPT_NAME"
+def _open_log(recipe, script):
+    folder = Path.home().resolve(strict=True)
+    for part in ('.dlor', 'logs', recipe, script):
+        folder = folder / part
+        folder.mkdir(mode=0o700, exist_ok=True)
+        info = folder.lstat()
+        if folder.is_symlink() or not folder.is_dir() or (
+            os.name == 'posix' and (info.st_uid != os.getuid() or info.st_mode & 0o022)
+        ):
+            raise OSError(f'unsafe log directory: {folder}')
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%f')
+    path = folder / f'{stamp}.{os.getpid()}.log'
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_APPEND, 0o600)
+    return os.fdopen(fd, 'w', encoding='utf-8', errors='replace', buffering=1), path
 
-if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
-    printf 'Usage: ~/.dlor/run decky-launch-options auto-update [commit] -- <game command...>\n'
-    printf 'DLO_UPDATE_VARIANT=regular|with-store chooses the latest stable DLO build (default: regular).\n'
-    exit 0
-fi
-command -v python3 >/dev/null || { printf 'Error: python3 is required.\n' >&2; exit 1; }
-python3 - <<'PYTHON'
+
+def _prune_logs(folder):
+    try:
+        logs = sorted(p for p in folder.glob('*.log') if not p.is_symlink() and p.is_file())
+        for path in logs[:-10]:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as error:
+                print(f'Warning: could not remove old logs: {error}', file=sys.stderr)
+    except OSError as error:
+        print(f'Warning: could not list old logs: {error}', file=sys.stderr)
+
+
+class _ConsoleLog:
+    def __init__(self, console, log):
+        self.console, self.log = console, log
+
+    def write(self, text):
+        try:
+            self.console.write(text)
+        except (OSError, UnicodeError):
+            pass
+        if self.log is not None:
+            try:
+                self.log.write(text)
+            except OSError as error:
+                self.log = None
+                self.write(f'Warning: log write failed: {error}\n')
+        return len(text)
+
+    def flush(self):
+        for stream in (self.console, self.log):
+            if stream is not None:
+                try:
+                    stream.flush()
+                except OSError:
+                    pass
+
+
+def _run(recipe, script, action):
+    log = path = None
+    try:
+        log, path = _open_log(recipe, script)
+    except (OSError, RuntimeError) as error:
+        print(f'Warning: could not enable logging: {error}', file=sys.stderr)
+    status = 1
+    try:
+        with redirect_stdout(_ConsoleLog(sys.stdout, log)), redirect_stderr(_ConsoleLog(sys.stderr, log)):
+            print(f'Starting {recipe}/{script}', flush=True)
+            if path:
+                _prune_logs(path.parent)
+            try:
+                status = action(sys.argv[1:], path) or 0
+            except KeyboardInterrupt:
+                status = 130
+            except SystemExit as error:
+                status = error.code if isinstance(error.code, int) else 1
+            except Exception:
+                print(f'Error: {recipe}/{script} failed', file=sys.stderr)
+                traceback.print_exc()
+            print(f'{recipe}/{script} finished with exit status {status}.', flush=True)
+    finally:
+        if log is not None:
+            try:
+                log.close()
+            except OSError as error:
+                print(f'Warning: could not close log: {error}', file=sys.stderr)
+    return status
+
+
 import base64
-import fcntl
 import hashlib
 import json
 import os
@@ -500,6 +539,8 @@ def main():
     variant = os.environ.get('DLO_UPDATE_VARIANT', 'regular')
     if variant not in ASSETS:
         raise ValueError(f'Unknown DLO update variant: {variant!r}.')
+    # Keep module loading and --help independent of the installed Decky host.
+    import fcntl
     cache = private_directory(Path(os.environ.get(
         'DLO_UPDATE_CACHE_DIR', Path.home() / '.dlor/cache/decky-launch-options')).expanduser())
     lock_path = cache / 'update.lock'
@@ -517,10 +558,17 @@ def main():
             frontend.close()
 
 
-if __name__ == '__main__':
+def action(args, log_path):
+    if args and args[0] in ('-h', '--help'):
+        print('Usage: DLO_UPDATE_VARIANT=regular|with-store auto-update.py [GAME_DIRECTORY]')
+        return
     try:
         main()
     except Exception as error:
         print(f'Error: DLO auto update failed: {error}', file=sys.stderr, flush=True)
-        sys.exit(1)
-PYTHON
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(_run('decky-launch-options', 'auto-update', action))
+DLOR_PYTHON

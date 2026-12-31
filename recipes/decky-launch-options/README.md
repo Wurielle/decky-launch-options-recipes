@@ -53,7 +53,7 @@ original arguments and Steam environment. Updates run synchronously before the
 game and can add download/installation time to that launch.
 
 For local development, run
-`DLO_UPDATE_VARIANT=regular bash recipes/decky-launch-options/scripts/auto-update.sh`
+`DLO_UPDATE_VARIANT=regular python3 -I -B recipes/decky-launch-options/scripts/auto-update.py`
 only when intentionally updating the local device; choose `with-store` for the
 store build. Direct calls without `DLO_UPDATE_VARIANT` retain Regular for backward
 compatibility. Unknown variants are rejected before connecting or downloading.

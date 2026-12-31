@@ -1,2 +1,7 @@
 # The installed launcher must remain executable from Windows-built packages.
 defaults/dlor-run.sh text eol=lf
+# The runner downloads LF shell commands. Bundle pins cover exact source bytes.
+recipes/*/scripts/*.sh text eol=lf
+recipes/*/scripts/*.py text eol=lf
+recipes/*/scripts/downloads.json text eol=lf
+recipes/*/actions/source.json text eol=lf

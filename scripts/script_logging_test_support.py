@@ -6,6 +6,7 @@ from pathlib import Path
 import runpy
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -87,14 +88,18 @@ class ScriptLoggingFixture(unittest.TestCase):
                 self.assertIn("Usage:", result.stdout)
 
     def check_log_write_failure(self):
-        # Exercise GNU tee's real write-error handling without filling the disk.
-        self.tool("tee", 'exec /usr/bin/tee "$@" /dev/full')
+        # Force the kernel to reject log writes while leaving console pipes usable.
         for name in self.scripts:
             with self.subTest(script=name):
-                result = self.run_script(name, "--help")
+                result = subprocess.run([sys.executable, "-I", "-B", "-", str(self.scripts[name])],
+                                        input="""import os, resource, signal, sys
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+os.execlp('bash', 'bash', sys.argv[1], '--help')
+""", env=self.env, capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("/dev/full", result.stderr)
-                self.assertIn("finished with exit status 0", self.log(name))
+                self.assertIn("log write failed", result.stdout)
+                self.assertIn("finished with exit status 0", result.stdout)
 
     def check_runner_token_classification(self):
         # Compatibility with the deployed Launch Options parser: it classifies
@@ -141,7 +146,6 @@ class ScriptLoggingFixture(unittest.TestCase):
                         LD_LIBRARY_PATH="/test/steam/pinned_libs_64",
                         LD_PRELOAD="/test/steam/gameoverlayrenderer.so",
                         SYSTEM_PATH=self.env["PATH"], SYSTEM_LD_LIBRARY_PATH="")
-        self.tool("unzip", "exit 0")
         self.tool("curl", curl_body)
         for relative in cached_files:
             dll = self.root / relative
@@ -191,8 +195,6 @@ class ScriptLoggingFixture(unittest.TestCase):
         switch.chmod(0o755)
         self.env.update(STEAM_RUNTIME=str(runtime), STEAM_COMPAT_INSTALL_PATH=str(self.game),
                         TEST_VERIFIED_SOURCE_PATH=verified_source_path)
-        self.tool("unzip", "exit 0")
-        self.tool("rm", "echo 'uninstall failed' >&2; exit 9")
         arguments = ["path with spaces", 'with "quotes"', "$literal"]
         marker = self.root / "launched.json"
         game = shlex.join(["python3", "-c",

@@ -61,7 +61,8 @@ class NightlyUpgradeTests(unittest.TestCase):
         output = io.BytesIO()
         with zipfile.ZipFile(output, "w") as archive:
             for name, data in self.package_files.items():
-                archive.writestr(name, data)
+                # Keep the fixture digest stable across ZIP timestamp boundaries.
+                archive.writestr(zipfile.ZipInfo(name), data)
         return output.getvalue()
 
     def tool(self, name, code):
