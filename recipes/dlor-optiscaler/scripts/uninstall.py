@@ -95,7 +95,7 @@ def _run(recipe, script, action):
 
 
 BUNDLE_RECIPE = 'dlor-optiscaler'
-BUNDLE_REPOSITORY = 'zany130/decky-launch-options-recipes'
+BUNDLE_REPOSITORY = 'Wurielle/decky-launch-options-recipes'
 BUNDLE_REVISION = '54c48492fae1c663013bd51ecfcbc40c9625709c'
 MANIFEST_SHA256 = '8d608cee6019057ba8ac4a7a2c3795a8f274cc2cee69298c49359a7ccac78b29'
 MODULES = ('loader.py', 'installer.py', 'artifacts.py', 'game_discovery.py', 'update_optiscaler_config.py', 'nightly.py')

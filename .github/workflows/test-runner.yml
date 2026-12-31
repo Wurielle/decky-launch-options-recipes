@@ -40,6 +40,11 @@ jobs:
         run: python3 -I -B recipes/shared/build_scripts.py
       - name: Check Bash syntax
         run: bash -n defaults/dlor-run.sh
+      - name: Verify OptiScaler scripts use the upstream bundle
+        if: github.repository == 'Wurielle/decky-launch-options-recipes'
+        run: |
+          python3 -I -B recipes/dlor-optiscaler/scripts/update-source-hashes.py --source-repository "$GITHUB_REPOSITORY"
+          git diff --exit-code -- recipes/dlor-optiscaler/actions/source.json recipes/dlor-optiscaler/scripts recipes/optiscaler/scripts/update-nightly.{py,sh}
       - name: Test installed runner and command cache
         run: python3 scripts/test-runner.py -v
       - name: Test log retention
