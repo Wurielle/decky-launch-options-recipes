@@ -14,6 +14,7 @@ layout; it never installs, runs setup scripts, or writes into a nonempty game.
 Validation raises ArtifactError; network, storage and native archive errors may
 also propagate, and callers must abort preparation on *any* such failure.
 """
+import errno
 import hashlib
 from contextlib import contextmanager, ExitStack
 import json
@@ -138,6 +139,23 @@ def _private(path):
     return path
 
 
+def _windows_lock(fd):
+    import msvcrt
+    # LK_LOCK stops after ten attempts. Allow a download and extraction to finish.
+    deadline = time.monotonic() + 30 * 60
+    while True:
+        try:
+            return msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            # The CRT reports a conflicting byte-range lock as EACCES.
+            if error.errno != errno.EACCES or getattr(error, 'winerror', None) not in (None, 33):
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('Timed out waiting for Windows file lock') from error
+            time.sleep(min(0.25, remaining))
+
+
 @contextmanager
 def file_lock(path):
     if linked(path) or (path.exists() and not path.is_file()):
@@ -145,8 +163,7 @@ def file_lock(path):
     fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
     try:
         if os.name == 'nt':
-            import msvcrt
-            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            _windows_lock(fd)
         else:
             import fcntl
             fcntl.flock(fd, fcntl.LOCK_EX)

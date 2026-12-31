@@ -14,11 +14,29 @@ import re
 import signal
 import subprocess
 import sys
+import time
 import zipfile
 
 
 class Refusal(RuntimeError):
     """Unsafe or ambiguous installation; leave the game alone."""
+
+
+def _windows_lock(fd):
+    import msvcrt
+    # LK_LOCK stops after ten attempts. Allow a download and extraction to finish.
+    deadline = time.monotonic() + 30 * 60
+    while True:
+        try:
+            return msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            # The CRT reports a conflicting byte-range lock as EACCES.
+            if error.errno != errno.EACCES or getattr(error, 'winerror', None) not in (None, 33):
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('Timed out waiting for Windows file lock') from error
+            time.sleep(min(0.25, remaining))
 
 
 def digest(data):
@@ -512,8 +530,7 @@ class Engine:
         fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
         with os.fdopen(fd, 'r+b') as lock:
             if os.name == 'nt':
-                import msvcrt
-                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                _windows_lock(fd)
             else:
                 import fcntl
                 fcntl.flock(lock, fcntl.LOCK_EX)
@@ -640,6 +657,8 @@ if __name__ == '__main__':
         raise SystemExit(128 + number)
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
+    if hasattr(signal, 'SIGHUP'):
+        signal.signal(signal.SIGHUP, interrupted)
     try:
         main()
     except Exception as error:

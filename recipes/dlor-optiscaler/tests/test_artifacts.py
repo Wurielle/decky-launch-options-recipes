@@ -75,6 +75,14 @@ class ArtifactsTests(unittest.TestCase):
     def response(self, content):
         return Response(content)
 
+    def directory_link(self, path, target):
+        try:
+            path.symlink_to(target, target_is_directory=True)
+        except OSError as error:
+            if getattr(error, 'winerror', None) == 1314:
+                self.skipTest('Windows symlink privilege unavailable')
+            raise
+
     def test_all_binary_manifest_selections_require_no_metadata(self):
         import re
         manifest = json.loads((Path(__file__).resolve().parents[1] / 'scripts/downloads.json').read_bytes())
@@ -142,7 +150,8 @@ class ArtifactsTests(unittest.TestCase):
         with patch.object(artifacts, '_open', return_value=self.response(self.payload)):
             target = artifacts.download_asset(asset, self.root)
         self.assertEqual(target.read_bytes(), self.payload)
-        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        if os.name == 'posix':
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
         with patch.object(artifacts, '_open', side_effect=AssertionError('warm cache must not use network')):
             self.assertEqual(artifacts.download_asset(asset, self.root), target)
 
@@ -313,12 +322,13 @@ class ArtifactsTests(unittest.TestCase):
             for changes in ({'sha256': ''}, {'name': '../escape'}, {'size': -1}, {'url': 'https://evil.example/x'}):
                 with self.subTest(changes=changes), self.assertRaises(artifacts.ArtifactError):
                     artifacts.download_asset(dict(asset, **changes), self.root)
-        elsewhere = self.root / 'elsewhere'
-        elsewhere.mkdir()
-        linked = self.root / 'linked'
-        linked.symlink_to(elsewhere, target_is_directory=True)
-        with self.assertRaises(artifacts.ArtifactError):
-            artifacts.download_asset(asset, linked)
+        with self.subTest(cache='symlink'):
+            elsewhere = self.root / 'elsewhere'
+            elsewhere.mkdir()
+            linked = self.root / 'linked'
+            self.directory_link(linked, elsewhere)
+            with self.assertRaises(artifacts.ArtifactError):
+                artifacts.download_asset(asset, linked)
 
     def test_zip_and_tar_preserve_layout_executable_mode_and_atomic_destination(self):
         import stat
@@ -333,7 +343,8 @@ class ArtifactsTests(unittest.TestCase):
         destination = self.root / 'unzipped'
         artifacts.extract_archive(archive, destination)
         self.assertEqual((destination / 'OptiScaler/Support/helper').read_bytes(), b'tool')
-        self.assertTrue((destination / 'OptiScaler/Support/helper').stat().st_mode & 0o100)
+        if os.name == 'posix':
+            self.assertTrue((destination / 'OptiScaler/Support/helper').stat().st_mode & 0o100)
         with self.assertRaises(artifacts.ArtifactError):
             artifacts.extract_archive(archive, destination)
         self.assertEqual((destination / 'OptiScaler/OptiScaler.ini').read_bytes(), b'[config]')
@@ -360,7 +371,10 @@ class ArtifactsTests(unittest.TestCase):
             with zipfile.ZipFile(archive, 'w') as z:
                 z.writestr('safe-first', b'safe')
                 for name in names:
-                    z.writestr(name, b'attack')
+                    # ZipInfo's constructor normalizes backslashes on Windows.
+                    member = zipfile.ZipInfo()
+                    member.filename = name
+                    z.writestr(member, b'attack')
             destination = self.root / f'out-{index}'
             with self.subTest(names=names), self.assertRaises(artifacts.ArtifactError):
                 artifacts.extract_archive(archive, destination)
@@ -391,9 +405,10 @@ class ArtifactsTests(unittest.TestCase):
                 artifacts.extract_archive(archive, self.root / 'limits')
         outside = self.root / 'outside'
         outside.mkdir()
-        (self.root / 'link').symlink_to(outside, target_is_directory=True)
-        with self.assertRaises(artifacts.ArtifactError):
-            artifacts.extract_archive(archive, self.root / 'link/out')
+        with self.subTest(destination='symlink'):
+            self.directory_link(self.root / 'link', outside)
+            with self.assertRaises(artifacts.ArtifactError):
+                artifacts.extract_archive(archive, self.root / 'link/out')
         self.assertEqual(list(outside.iterdir()), [])
         self.assertFalse(list(self.root.glob('.extract-*')))
         self.assertFalse((self.root / 'escaped').exists())

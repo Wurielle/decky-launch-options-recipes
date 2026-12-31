@@ -3,7 +3,7 @@ set -euo pipefail
 
 # The catalog needs the SHA containing these files. Keep this commit local
 # until the workflow has validated the catalog and can push both together.
-pnpm scripts:build
+pnpm scripts:build --verify-pins
 git config --local user.email "github-actions[bot]@users.noreply.github.com"
 git config --local user.name "github-actions[bot]"
 

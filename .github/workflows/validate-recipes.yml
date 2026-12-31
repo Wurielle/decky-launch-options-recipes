@@ -36,6 +36,8 @@ jobs:
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Runtime pins refer to earlier commits, independent of the catalog SHA.
+          fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup pnpm
@@ -55,6 +57,10 @@ jobs:
       - name: Commit generated recipe scripts before pinning the catalog
         if: env.PUBLISH_RECIPES == 'true'
         run: bash .github/scripts/commit-recipe-scripts.sh
+
+      - name: Check runtime pins on validation-only builds
+        if: env.PUBLISH_RECIPES != 'true'
+        run: pnpm scripts:build --verify-pins
 
       - name: Build recipes.json and store.json
         env:

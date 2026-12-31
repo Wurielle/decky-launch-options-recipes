@@ -9,6 +9,8 @@ def cancel_auxiliary(signum, frame):
     # game/Steam process group, and reap children before removing handoff files.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    if hasattr(signal, 'SIGHUP'):
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
     if active_child is not None:
         try:
             if os.name == 'nt':
@@ -23,6 +25,8 @@ def cancel_auxiliary(signum, frame):
 
 signal.signal(signal.SIGINT, cancel_auxiliary)
 signal.signal(signal.SIGTERM, cancel_auxiliary)
+if hasattr(signal, 'SIGHUP'):
+    signal.signal(signal.SIGHUP, cancel_auxiliary)
 
 def run_auxiliary(command):
     global active_child

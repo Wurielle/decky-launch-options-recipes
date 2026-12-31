@@ -211,16 +211,19 @@ python3 -I -B -m unittest discover -s recipes/anr-framegen/tests -v
 node_modules/.bin/tsc -p tsconfig.recipes.json --noEmit
 ```
 
-Commit reviewed runtime changes before repinning physical entrypoints. The bundle
-revision must contain the exact `loader.py` and `downloads.json` bytes authenticated
-by the generated Python commands. Update the pin with
+Run `python3 -I -B recipes/anr-framegen/scripts/update-source-hashes.py` to
+prepare the runtime. Commit the reviewed `loader.py` and `downloads.json` bytes
+together. Update the pin with
 
 ```sh
 python3 -I -B recipes/anr-framegen/scripts/update-source-hashes.py --bundle-revision <full-runtime-bundle-commit>
 ```
 
-An ordinary rerun retains the prior revision; the generator never commits,
-fetches, or builds `recipes.json`. Verify published bundle availability and the
+Commit `actions/source.json` with the regenerated install and uninstall
+commands (both Python and Bash). Run `pnpm scripts:build --verify-pins` and
+push both commits together. An ordinary rerun retains the saved revision.
+The generator never commits, fetches, or builds `recipes.json`.
+Verify published bundle availability and the
 actual DLO consumer/stock-runner path, then generate the catalog against a source
 commit containing the repinned entrypoints. File-preparation and launcher tests
 do not establish native initialization, GPU compatibility or gameplay results.

@@ -156,9 +156,9 @@
     }
   },
   "runtime": {
-    "loader.py": "54e9bb2b429ea1054b82b9a7310d18c428a3d00aa682cbc1aa4a7fb323de715f",
+    "loader.py": "6f57c1a7a8998cb88c44ce5daef9608f8aad5cbee279b1207c61586bd53cb703",
     "installer.py": "703bb92a0719c89b7bc6eb069b56df18241f3d3a3e69f22666753bcf93b24e7b",
-    "artifacts.py": "0a38b00a47e3e28aa0c9bb86d22b384363dc741578d2cf06fa922858ca1f2093",
+    "artifacts.py": "a20f98ce8f8bdfe573e71e9db646277f1333e7ae3b6fc7ffcae9477d6dd4bc5c",
     "game_discovery.py": "870fc3d0cdd061a74058881a52f31136b46eb2fc7ea78bacbcf644bc5f6cfb74",
     "update_optiscaler_config.py": "34636a08c72576963ce7fa325e917a9e9ea1e00ecb5c352561377c098048a809",
     "nightly.py": "56f8af162d4cb22b5f1074d09be175c6a1ac9a5929f873d919dfb7830129f9fd"

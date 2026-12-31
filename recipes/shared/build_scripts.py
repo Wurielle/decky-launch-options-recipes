@@ -46,10 +46,31 @@ def build_actions(root):
         emit(recipe / 'scripts', recipe.name, path.stem, body, recipe.name)
 
 
+def verify_bundle(directory, recipe, revision, raw, runtime):
+    # Compare against published Git bytes, including manifest-only asset changes.
+    # Checking the working tree alone misses a runtime commit pushed before repinning.
+    def blob(name):
+        target = f'{revision}:recipes/{recipe}/scripts/{name}'
+        result = subprocess.run(['git', 'cat-file', 'blob', target], cwd=directory,
+                                stdout=subprocess.PIPE)
+        if result.returncode:
+            raise ValueError(f'Cannot verify {target}. Fetch the pinned history before publishing.')
+        return result.stdout
+
+    if blob('downloads.json') != raw:
+        raise ValueError(f'{recipe}: downloads.json differs from {revision}. '
+                         'Commit the bundle, repin actions/source.json and regenerate the entrypoints.')
+    for name, digest in runtime.items():
+        if hashlib.sha256(blob(name)).hexdigest() != digest:
+            raise ValueError(f'{recipe}: {name} does not match the manifest at {revision}')
+
+
 def build_bundle(directory, recipe, modules, entries, flag):
     pin = directory.parent / 'actions/source.json'
     defaults = json.loads(pin.read_bytes())
     parser = argparse.ArgumentParser(description='Regenerate pinned Python recipe commands')
+    parser.add_argument('--verify-pins', action='store_true',
+                        help='Require the generated manifest and runtime to match the pinned Git commit')
     for key in ('revision', 'repository'):
         parser.add_argument(f'--{flag}-{key}', dest=key, default=defaults[key])
     args = parser.parse_args()
@@ -58,7 +79,6 @@ def build_bundle(directory, recipe, modules, entries, flag):
         raise ValueError('expected a full lowercase Git commit')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*', repository):
         raise ValueError('expected owner/repository')
-    pin.write_bytes((json.dumps({'repository': repository, 'revision': revision}, indent=2) + '\n').encode())
     path = directory / 'downloads.json'
     manifest = json.loads(path.read_bytes()) if path.exists() else {'version': 1, 'downloads': {}}
     # Hash the LF bytes Git publishes even in a checkout predating .gitattributes.
@@ -66,6 +86,9 @@ def build_bundle(directory, recipe, modules, entries, flag):
                for name in modules}
     manifest['runtime'] = runtime
     raw = (json.dumps(manifest, indent=2) + '\n').encode()
+    if args.verify_pins:
+        verify_bundle(directory, recipe, revision, raw, runtime)
+    pin.write_bytes((json.dumps({'repository': repository, 'revision': revision}, indent=2) + '\n').encode())
     path.write_bytes(raw)
     digest = hashlib.sha256(raw).hexdigest()
     for destination, owner, script, operation in entries:
@@ -81,4 +104,4 @@ if __name__ == '__main__':
     build_actions(SHARED.parent)
     for config in sorted(SHARED.parent.glob('*/actions/bundle.py')):
         generator = config.parent.parent / 'scripts/update-source-hashes.py'
-        subprocess.run([sys.executable, '-I', '-B', str(generator)], check=True)
+        subprocess.run([sys.executable, '-I', '-B', str(generator), *sys.argv[1:]], check=True)

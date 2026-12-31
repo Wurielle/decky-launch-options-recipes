@@ -241,6 +241,14 @@ to refresh only the scripts. On push, GitHub Actions commits any new or changed
 entrypoints and updated download manifests before pinning the catalogs to that
 commit. Pull request builds validate the generated files without pushing.
 
+Use `pnpm scripts:build --verify-pins` to run the publication check locally.
+It requires the pinned commits in Git history and compares each generated
+manifest and its runtime hashes with the exact blobs at that revision.
+An ordinary script build still supports preparing a new bundle offline.
+Commit the runtime and manifest first, then repin `actions/source.json` and
+commit the regenerated commands. Push both commits together so the workflow
+can verify the pins before publishing.
+
 - `scripts/<script-name>.py` is a standalone Python command. A runner can
   download this file alone and run it with `python3 -I -B`.
 - `scripts/<script-name>.sh` is the Linux compatibility file. The installed

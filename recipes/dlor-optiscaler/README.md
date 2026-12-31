@@ -119,7 +119,11 @@ Only a game with no DLOR journal can take the physical legacy fgmod updater path
 
 Update exact asset descriptors in `scripts/downloads.json` after checking the intended official/versioned release and rehashing the complete downloaded bytes. Keep named FSR 4.1.1 selections on their selected tags; do not silently substitute a different driver release. Prefer versioned stable OptiPatcher URLs, not mutable `rolling` assets. If an upstream URL's bytes change, old pins deliberately fail closed until explicitly reviewed/updated; never accept a fresh hash for mismatched bytes automatically.
 
-After editing pins or runtime modules, regenerate the JSON hashes with `python3 -I -B recipes/dlor-optiscaler/scripts/update-source-hashes.py` and commit the updated bundle. Then rerun that generator with `--source-revision <full-bundle-commit>` and, for a forked bundle, `--source-repository owner/repository`; commit the resulting entrypoints and publish the catalog normally. The generator stores the bundle pin in `actions/source.json` for later runs without flags. Action or index changes can keep the previous immutable bundle, provided its JSON and runtime bytes still match. No source context is added to the action commands. The generator does not touch shared runner/schema or `recipes.json`. Re-import saved options after publication.
+1. After editing pins or runtime modules, regenerate the JSON hashes with `python3 -I -B recipes/dlor-optiscaler/scripts/update-source-hashes.py`. Commit the updated runtime modules and `scripts/downloads.json` together.
+2. Rerun that generator with `--source-revision <full-bundle-commit>` and, for a forked bundle, `--source-repository owner/repository`. Commit `actions/source.json` with the regenerated install, uninstall and nightly upgrade entrypoints (both Python and Bash). Later builds read the saved pin.
+3. Run `pnpm scripts:build --verify-pins` and push both commits together. Re-import saved options after publication.
+
+Action or index changes can keep the previous immutable bundle, provided its JSON and runtime bytes still match. No source context is added to the action commands. The generator does not touch shared runner/schema or `recipes.json`.
 
 ## Validation boundary
 

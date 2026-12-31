@@ -149,6 +149,11 @@ class Bootstrap(unittest.TestCase):
         self.assertFalse((game / 'custom').exists())
 
     def test_direct_loader_termination_reaps_its_payload_downloader(self):
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signal=signum):
+                self.check_loader_termination(signum)
+
+    def check_loader_termination(self, signum):
         root, scripts, home, game, env = self.fixture()
         env['ANR_BLOCK_PAYLOAD'] = '1'
         env['DLOR_ANR_MANIFEST'] = str(scripts / 'downloads.json')
@@ -162,9 +167,9 @@ class Bootstrap(unittest.TestCase):
             time.sleep(0.02)
         self.assertTrue(marker.exists(), 'payload child did not reach controlled wait')
         downloader_pid = int(marker.read_text())
-        child.send_signal(signal.SIGTERM)
+        child.send_signal(signum)
         stdout, stderr = child.communicate(timeout=10)
-        self.assertEqual(child.returncode, 143, stdout + stderr)
+        self.assertEqual(child.returncode, 128 + signum, stdout + stderr)
         with self.assertRaises(ProcessLookupError):
             os.kill(downloader_pid, 0)
         self.assertFalse(list(home.rglob('.download-*')))
