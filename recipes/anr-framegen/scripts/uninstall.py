@@ -102,7 +102,7 @@ def _run(recipe, script, action):
 
 BUNDLE_RECIPE = 'anr-framegen'
 BUNDLE_REPOSITORY = 'Wurielle/decky-launch-options-recipes'
-BUNDLE_REVISION = '27dfb6793d61b753d14e7c81512760ab5a6ea8e6'
+BUNDLE_REVISION = '886734a353d4d39964a11bdc52922cdb08871fcd'
 MANIFEST_SHA256 = 'e890deb2384e367c969bc8fb3087e0e0f068df44b186efca68774cc0039b10cc'
 MODULES = ('loader.py',)
 OPERATION = 'uninstall'
