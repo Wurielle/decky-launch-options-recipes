@@ -134,12 +134,14 @@ def run_operation(args, operation):
 import os
 import re
 import shutil
+import signal
 import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 
 RELEASES = 'https://github.com/praydog/REFramework-nightly/releases'
 ARCHIVE = 'REFramework.zip'
@@ -197,7 +199,7 @@ def prepare(directory, version):
         if archive.is_file():
             try:
                 extract(archive, candidate)
-            except (zipfile.BadZipFile, ValueError, RuntimeError, EOFError) as error:
+            except (zipfile.BadZipFile, ValueError, RuntimeError, EOFError, zlib.error) as error:
                 print(f'Invalid cached archive, downloading again: {error}')
             else:
                 candidate.replace(cached)
@@ -229,7 +231,19 @@ def update(destination):
 
 
 def action(args, log_path):
-    return run_operation(args, update)
+    def interrupt(number, frame):
+        raise SystemExit(128 + number)
+
+    # Unwind both staging directories and let the shared entrypoint log the exit.
+    signals = [signal.SIGTERM]
+    if hasattr(signal, 'SIGHUP'):
+        signals.append(signal.SIGHUP)
+    previous = {number: signal.signal(number, interrupt) for number in signals}
+    try:
+        return run_operation(args, update)
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 if __name__ == '__main__':
