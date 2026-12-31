@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "activation_policy": "anr-fg-three-keys-v1",
+  "activation_policy": "anr-fg-four-keys-v1",
   "downloads": {
     "addon": {
       "repository": "apex-compute/ANR",
@@ -242,6 +242,6 @@
     }
   },
   "runtime": {
-    "loader.py": "0fc448cb097b083815a15a8010ee35154da6b767feaa23bc5a3b1c96a39f4e27"
+    "loader.py": "cc468290ba7ade2ca23ecee01279d2dfccf4230d5490f6761933e24af5cf22fb"
   }
 }

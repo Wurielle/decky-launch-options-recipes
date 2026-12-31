@@ -18,8 +18,9 @@ compatibility requirements.
 Install pins `nightly-20261231`, which supports the custom DLSSG provider in ANR
 v0.2.1. A failed Nightly metadata fetch after Install leaves that core in place.
 ANR installs Frame Generation only. Clear conflicting DLSSG input and XeFG output
-presets in both global and game options. Use `FGInput=nvngxfg` and `FGOutput=auto`.
-ANR reports conflicting choices without overriding them.
+presets in both global and game options. With both selectors on **None**,
+ANR Install reapplies `FGInput=nvngxfg` and `FGOutput=auto` over stale menu
+settings. ANR reports incompatible explicit choices without overriding them.
 
 Nightly configuration controls, including FSR4 model/GPU support and XeFG/DLSSG MFG, are bundled in this recipe. Select them in the **DLOR OptiScaler** group; the separate **OptiScaler** recipe targets legacy v0.9 and must not supply conflicting settings to a v10 installation. See the [versioned settings documentation](../optiscaler/README.md). The bundled Nightly Upgrade option is compatible and explicitly opts the core into latest resolution. Unselected dropdowns preserve the INI; selected settings are explicit environment overrides.
 
@@ -83,6 +84,13 @@ Uninstall leaves that line alone. A later manual change to `false` still
 stops an implicit update. Explicit environment overrides keep their usual priority.
 
 ### Explicit environment-to-INI settings
+
+Install and managed Nightly Upgrade reapply active choices before launch.
+**Auto** explicitly writes `auto`. **None** sends no assignment and retires a
+previous override on the next core update. OptiScaler's [Save Settings](https://github.com/optiscaler/OptiScaler/blob/248994c93b947bc2974b9e40ccb0fc55701659a0/OptiScaler/Config.cpp#L1458-L1464)
+can reformat `FGOutput=xefg` as `FGOutput = XeFG`. Such spacing and case
+changes to FGInput and FGOutput retain the original rollback value.
+To use XeFG, select a compatible input and remove ANR via its Uninstall action.
 
 Windows folds environment variable names to uppercase. The bare `Path`
 setting is ignored there to avoid importing the system executable search path.

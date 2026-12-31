@@ -18,9 +18,84 @@ def directory_link(target, link):
 
 
 class Activation(fixtures.Fixture):
+    def log_residue(self):
+        log = self.game / 'OptiScaler/custom/Apex Neural Rendering/dlssg/nr_fg-20261231-175030.log'
+        log.parent.mkdir(parents=True)
+        log.write_bytes(b'preserve this provider log')
+        return log
+
+    def test_log_only_provider_with_stale_input_repeat_and_off(self):
+        log = self.log_residue()
+        original = (b'[FrameGen]\nEnabled=true\nFGInput=dlssg\nFGOutput=auto\n'
+                    b'FGNvngxReplacement=auto\nDisableHudless=auto\n[User]\nKeep=1\n')
+        self.ini.write_bytes(original)
+        engine = self.synthetic_engine()
+        with patch.dict(os.environ, OptiScaler_FrameGen_Enabled='true', clear=True):
+            for _ in range(2):
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    engine.run('install', self.game)
+                    engine.run('install', self.game)
+                self.assertIn('FGInput=nvngxfg', output.getvalue())
+                self.assertIn('FGOutput=auto', output.getvalue())
+                self.assert_active()
+                self.assertIn(b'Enabled=true', self.ini.read_bytes())
+                engine.run('uninstall', self.game)
+                self.assertEqual(self.ini.read_bytes(), original)
+                self.assertEqual(list(log.parent.iterdir()), [log])
+                self.assertEqual(log.read_bytes(), b'preserve this provider log')
+
+    def test_log_residue_interruption_recovery_preserves_logs(self):
+        log = self.log_residue()
+        engine = self.synthetic_engine()
+        with patch.object(engine, 'applied', side_effect=RuntimeError('interrupt')), self.assertRaises(RuntimeError):
+            engine.run('install', self.game)
+        engine.run('uninstall', self.game)
+        self.assertEqual(self.ini.read_bytes(), self.original)
+        self.assertEqual(list(log.parent.iterdir()), [log])
+        self.assertEqual(log.read_bytes(), b'preserve this provider log')
+
+    def test_log_exception_rejects_foreign_files_and_links(self):
+        log = self.log_residue()
+        engine = self.synthetic_engine()
+        for name in ('nr_fg.log', 'nr_fg-20261231-175030.log.exe', 'nr_fg-20261231-17503.log',
+                     'nr_fg.ini', 'nvngx_dlssg.dll', 'fixture.ini'):
+            with self.subTest(name=name):
+                foreign = log.parent / name
+                foreign.write_bytes(b'foreign')
+                with self.assertRaisesRegex(fixtures.runtime().Refusal, 'foreign'):
+                    engine.run('install', self.game)
+                self.assertEqual(foreign.read_bytes(), b'foreign')
+                foreign.unlink()
+        linked = log.parent / 'nr_fg-20261231-175031.log'
+        os.link(log, linked)
+        with self.assertRaises(fixtures.runtime().Refusal):
+            engine.run('install', self.game)
+        linked.unlink()
+        directory_link(self.home, linked)
+        with self.assertRaises(fixtures.runtime().Refusal):
+            engine.run('install', self.game)
+        self.assertFalse(self.fetches)
+        self.assertEqual(self.ini.read_bytes(), self.original)
+        self.assertEqual(log.read_bytes(), b'preserve this provider log')
+
+    def test_log_exception_rechecked_after_acquisition(self):
+        log = self.log_residue()
+        engine = self.synthetic_engine()
+        foreign = log.parent / 'other.dll'
+        payload = engine.payload
+
+        def race():
+            foreign.write_bytes(b'foreign')
+            return payload()
+
+        with patch.object(engine, 'payload', race), self.assertRaisesRegex(fixtures.runtime().Refusal, 'foreign'):
+            engine.run('install', self.game)
+        self.assertEqual(foreign.read_bytes(), b'foreign')
+        self.assertEqual(self.ini.read_bytes(), self.original)
+
     def assert_active(self):
         data = self.ini.read_bytes()
-        for line in (b'FGInput=nvngxfg', b'FGNvngxReplacement=Apex Neural Rendering', b'DisableHudless=false'):
+        for line in (b'FGInput=nvngxfg', b'FGNvngxReplacement=Apex Neural Rendering', b'DisableHudless=false', b'FGOutput=auto'):
             self.assertEqual(data.splitlines().count(line), 1)
 
     def test_unrelated_links_ignored_and_target_not_scanned(self):
@@ -55,7 +130,7 @@ class Activation(fixtures.Fixture):
         self.assertFalse(self.fetches)
         self.assertEqual(self.ini.read_bytes(), self.original)
 
-    def test_auto_and_missing_repaired_without_rebaselining_or_overwriting_edits(self):
+    def test_auto_and_missing_repaired_and_displaced_edits_restored(self):
         engine = self.synthetic_engine()
         engine.run('install', self.game)
         self.ini.write_bytes(self.original.replace(b'X=1', b'X=2').replace(
@@ -63,9 +138,8 @@ class Activation(fixtures.Fixture):
         engine.run('install', self.game)
         self.assert_active()
         self.ini.write_bytes(self.ini.read_bytes().replace(b'DisableHudless=false', b'DisableHudless=true'))
-        with contextlib.redirect_stderr(io.StringIO()) as warnings:
-            engine.run('install', self.game)
-        self.assertIn('preserving edited DisableHudless', warnings.getvalue())
+        engine.run('install', self.game)
+        self.assert_active()
         engine.run('uninstall', self.game)
         restored = self.ini.read_bytes()
         self.assertIn(b'FGInput = auto', restored)
@@ -73,22 +147,92 @@ class Activation(fixtures.Fixture):
         self.assertIn(b'DisableHudless=true', restored)
         self.assertIn(b'X=2', restored)
 
+    def test_saved_menu_values_yield_to_anr_but_return_on_off(self):
+        engine = self.synthetic_engine()
+        original = self.original.replace(b'FGInput = auto', b'FGInput = DLSSG\r\nFGOutput = XeFG')
+        self.ini.write_bytes(original)
+        engine.run('install', self.game)
+        self.assert_active()
+        saved = self.ini.read_bytes().replace(b'FGOutput=auto', b'FGOutput = FSRFG').replace(
+            b'FGInput=nvngxfg', b'FGInput = NvngxFG').replace(
+            b'FGNvngxReplacement=Apex Neural Rendering', b'FGNvngxReplacement = Nukems').replace(b'X=1', b'X=2')
+        self.ini.write_bytes(saved)
+        for _ in range(2):
+            engine.run('install', self.game)
+            self.assert_active()
+        self.ini.write_bytes(self.ini.read_bytes().replace(b'FGInput=nvngxfg', b'FGInput = NvngxFG')
+                             .replace(b'FGOutput=auto', b'FGOutput = auto'))
+        engine.run('uninstall', self.game)
+        self.assertEqual(self.ini.read_bytes(), original.replace(b'XeFG', b'FSRFG').replace(
+            b'FGNvngxReplacement=auto', b'FGNvngxReplacement = Nukems').replace(b'X=1', b'X=2'))
+
     def test_preset_conflicts_are_actionable_and_off_is_always_available(self):
         engine = self.synthetic_engine()
-        for field in (b'FGInput=dlssg', b'FGOutput=xefg'):
-            data = self.original.replace(b'FGInput = auto', field)
-            self.ini.write_bytes(data)
-            with self.assertRaisesRegex(fixtures.runtime().Refusal, 'DLSSG.*XeFG'):
-                engine.run('install', self.game)
-            self.assertEqual(self.ini.read_bytes(), data)
+        for field, value in (('OptiScaler_FrameGen_FGInput', 'dlssg'), ('FrameGen_FGOutput', 'xefg'),
+                             ('OptiScaler_FrameGen_FGNvngxReplacement', 'Nukems'),
+                             ('OptiScaler_FrameGen_DisableHudless', 'true'), ('FGInput', 'auto')):
+            with self.subTest(field=field), patch.dict(os.environ, {field: value}):
+                with self.assertRaisesRegex(fixtures.runtime().Refusal, 'Conflicting'):
+                    engine.run('install', self.game)
+                self.assertEqual(self.ini.read_bytes(), self.original)
         self.assertFalse(self.fetches)
-        self.ini.write_bytes(self.original)
-        engine.run('install', self.game)
+        with patch.dict(os.environ, OptiScaler_FrameGen_FGOutput='auto', FrameGen_FGOutput='xefg'):
+            engine.run('install', self.game)
+            self.assert_active()
         with patch.dict(os.environ, OptiScaler_FrameGen_FGInput='dlssg', OptiScaler_FrameGen_FGOutput='xefg'):
             with self.assertRaisesRegex(fixtures.runtime().Refusal, 'FGInput'):
                 engine.run('install', self.game)
             engine.run('uninstall', self.game)
         self.assertEqual(self.ini.read_bytes(), self.original)
+
+    def test_explicit_nofg_and_later_menu_edit_are_preserved(self):
+        engine = self.synthetic_engine()
+        with patch.dict(os.environ, OptiScaler_FrameGen_FGOutput='nofg'):
+            engine.run('install', self.game)
+            self.assertIn(b'FGOutput=nofg', self.ini.read_bytes())
+        engine.run('install', self.game)
+        self.assert_active()
+        self.ini.write_bytes(self.ini.read_bytes().replace(b'FGOutput=auto', b'FGOutput = XeFG'))
+        engine.run('uninstall', self.game)
+        self.assertEqual(self.ini.read_bytes(), self.original.replace(b'[Other]', b'FGOutput = XeFG\r\n[Other]'))
+
+    def test_existing_three_key_install_can_upgrade_or_uninstall_after_save(self):
+        for upgrade in (False, True):
+            with self.subTest(upgrade=upgrade):
+                old = self.synthetic_engine()
+                old.manifest['activation_policy'] = 'anr-fg-three-keys-v1'
+                self.ini.write_bytes(self.original)
+                old.run('install', self.game)
+                self.ini.write_bytes(self.ini.read_bytes().replace(
+                    b'FGInput=nvngxfg', b'FGInput = NvngxFG\r\nFGOutput = XeFG').replace(
+                    b'FGNvngxReplacement=', b'FGNvngxReplacement = '))
+                engine = self.synthetic_engine()
+                if upgrade:
+                    engine.run('install', self.game)
+                    self.assert_active()
+                engine.run('uninstall', self.game)
+                self.assertEqual(self.ini.read_bytes(), self.original.replace(
+                    b'FGInput = auto', b'FGInput = auto\r\nFGOutput = XeFG'))
+
+    def test_interrupted_output_reset_is_replayed_without_live_environment(self):
+        engine = self.synthetic_engine()
+        original = self.original.replace(b'[Other]', b'FGOutput=XeFG\r\n[Other]')
+        self.ini.write_bytes(original)
+        with patch.object(engine, 'replay', side_effect=RuntimeError('interrupt')), self.assertRaises(RuntimeError):
+            engine.run('install', self.game)
+        pending = next(engine.cache.glob('*.pending.json'))
+        plan = json.loads(pending.read_bytes())
+        self.assertEqual(plan['policy'], 'anr-fg-four-keys-v1')
+        plan['context']['activation'] = plan['state']['activation'] = fixtures.runtime().encoded(self.original)
+        saved = pending.read_bytes()
+        pending.write_text(json.dumps(plan))
+        with self.assertRaisesRegex(fixtures.runtime().Refusal, 'baseline'):
+            engine.run('uninstall', self.game)
+        self.assertEqual(self.ini.read_bytes(), original)
+        pending.write_bytes(saved)
+        with patch.dict(os.environ, OptiScaler_FrameGen_FGOutput='xefg'):
+            engine.run('uninstall', self.game)
+        self.assertEqual(self.ini.read_bytes(), original)
 
     def test_incompatible_core_requires_both_exact_archive_and_unchanged_proxy(self):
         mod = fixtures.runtime()

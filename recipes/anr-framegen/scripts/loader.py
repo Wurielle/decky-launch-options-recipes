@@ -71,6 +71,7 @@ PROVIDER = 'Apex Neural Rendering'
 HUDLESS_KEY = ((b'DisableHudless', b'false'),)
 LEGACY_POLICY = 'anr-fg-two-keys-v1'
 HUD_POLICY = 'anr-fg-three-keys-v1'
+FRAMEGEN_POLICY = 'anr-fg-four-keys-v1'
 
 
 def provider(descriptor):
@@ -94,32 +95,36 @@ def activation_keys(data, previous, hud_owned, name):
     def reset(key):
         current = found.get((b'framegen', key.lower()), (0, b''))[1].lower()
         return (current in (b'', b'auto')
-                or (key == b'DisableHudless' and 'owned_hudless' not in previous)
+                or (key == b'DisableHudless' and 'owned_hudless' not in previous and 'activation' not in previous)
                 or (key == b'FGNvngxReplacement' and name != provider(previous['provenance'])
                     and current == OLD_PROVIDER.lower().encode()))
     return tuple((key, value) for key, value in keys if reset(key))
 
 
-def check_selection(data, previous, hud_owned, provider_name):
+def framegen_keys(output):
+    # NvngxFG supplies its own provider. OptiScaler disables the separate
+    # output at runtime, even if an old saved XeFG selection is still present.
+    if output not in ('auto', 'nofg'):
+        raise Refusal('invalid ANR output policy')
+    return selectors(PROVIDER) + HUDLESS_KEY + ((b'FGOutput', output.encode()),)
+
+
+def selected_output(data):
     _, found = setting_lines(data)
-    keys = selectors(provider_name) + (HUDLESS_KEY if hud_owned else ()) + ((b'FGOutput', b'auto'),)
-    writing = dict(activation_keys(data, previous, hud_owned, provider_name))
-    for key, desired in keys:
+    output = 'auto'
+    for key, desired in framegen_keys(output):
         name = key.decode('ascii')
-        # Match the core configurator's assignment precedence. A preset can
-        # still be selected even when the core helper failed before writing.
-        selected = next((os.environ[prefix + name] for prefix in
-                         ('OptiScaler_FrameGen_', 'FrameGen_', '') if prefix + name in os.environ), '')
-        current = found.get((b'framegen', key.lower()), (0, b''))[1].lower()
-        if (selected.strip().lower().encode() not in (b'', b'auto', desired.lower())
-                or (key == b'FGOutput' and current not in (b'', b'auto'))
-                or (key == b'FGInput' and current == b'dlssg')
-                or (previous is None and key != b'DisableHudless' and current not in (b'', b'auto', desired.lower()))):
-            raise Refusal(f'Conflicting {name} selection. Clear DLSSG input / XeFG output and other '
-                          'FrameGen overrides or select FGInput=nvngxfg and FGOutput=auto for ANR.')
-        if key not in writing and key != b'FGOutput' and current != desired.lower():
-            print(f'ANR FG: preserving edited {name}. ANR requires {name}={desired.decode("ascii")}.',
-                  file=sys.stderr)
+        # Match the core's priority. Saved INI values are not active requests.
+        aliases = ['OptiScaler_FrameGen_' + name, 'FrameGen_' + name]
+        if sum(k == key.lower() for _, k in found) == 1:
+            aliases.append(name)
+        selected = next((os.environ[k].strip().lower() for k in aliases if k in os.environ), None)
+        if key == b'FGOutput' and selected == 'nofg':
+            output = selected
+        elif selected is not None and selected != desired.decode().lower():
+            raise Refusal(f'Conflicting {name} selection. Clear incompatible global and game overrides '
+                          f'or select {name}={desired.decode()} for ANR. No ANR settings were applied.')
+    return output
 
 
 def configure(data, keys=selectors(PROVIDER)):
@@ -155,17 +160,18 @@ def configure(data, keys=selectors(PROVIDER)):
     return bom + body
 
 
-def restore_config(current, original, keys=selectors(PROVIDER)):
+def restore_config(current, original, keys=selectors(PROVIDER), *, saved=False):
     installed = configure(original, keys)
     if current == installed:
         return original
     lines, found = setting_lines(current)
     old_lines, old_found = setting_lines(original)
     managed_lines, managed_found = setting_lines(installed)
-    for key, _ in keys:
+    for key, value in keys:
         key = key.lower()
         pair = (b'framegen', key)
-        if pair in found and lines[found[pair][0]] == managed_lines[managed_found[pair][0]]:
+        if pair in found and (lines[found[pair][0]] == managed_lines[managed_found[pair][0]]
+                              or saved and found[pair][1].lower() == value.lower()):
             lines[found[pair][0]] = old_lines[old_found[pair][0]] if pair in old_found else b''
     if not re.search(rb'^\s*\[framegen\]', original.removeprefix(b'\xef\xbb\xbf'), re.I | re.M):
         for index, line in enumerate(lines):
@@ -186,14 +192,38 @@ def restore_config(current, original, keys=selectors(PROVIDER)):
     return restored
 
 
-def restore_owned_config(current, state):
+def restore_owned_config(current, state, *, saved=False):
+    if 'activation' in state:
+        return restore_config(current, decoded(state['activation']), framegen_keys(state['output']), saved=True)
     if 'owned_hudless' in state:
-        current = restore_config(current, decoded(state['owned_hudless']), HUDLESS_KEY)
-    return restore_config(current, decoded(state['original']), selectors(provider(state['provenance'])))
+        current = restore_config(current, decoded(state['owned_hudless']), HUDLESS_KEY, saved=saved)
+    return restore_config(current, decoded(state['original']), selectors(provider(state['provenance'])), saved=saved)
+
+
+def activation_baseline(current, previous):
+    """Keep earlier rollback values across repairs, but remember displaced menu edits."""
+    if previous is None:
+        return current
+    # A rewritten core template can reset selectors to auto or omit them.
+    # Retain their rollback lines when repairing those defaults.
+    keys = activation_keys(current, previous, 'owned_hudless' in previous or 'activation' in previous,
+                           provider(previous['provenance']))
+    return restore_owned_config(configure(current, keys), previous, saved=True)
+
+
+def activation_policy(state):
+    if 'activation' in state:
+        return FRAMEGEN_POLICY
+    return HUD_POLICY if 'owned_hudless' in state else LEGACY_POLICY
 
 
 def linked(path):
-    return path.is_symlink() or (os.name == 'nt' and path.is_junction())
+    if os.name == 'nt':
+        try:
+            return bool(path.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        except FileNotFoundError:
+            return False
+    return path.is_symlink()
 
 
 def safe_path(root, relative=''):
@@ -216,6 +246,28 @@ def safe_path(root, relative=''):
     if linked(current):
         raise Refusal('symlink target')
     return current
+
+
+def check_provider_slot(dest, name):
+    """Uninstall can leave ANR's own logs. Never adopt a foreign FG installation."""
+    if not dest.exists():
+        return
+    if name != PROVIDER or not dest.is_dir():
+        raise Refusal('foreign addon directory')
+    directory = safe_path(dest, 'dlssg')
+    if not directory.exists():
+        return  # The unified provider can already contain independent SR/RR.
+    if not directory.is_dir():
+        raise Refusal('foreign addon directory')
+    count = 0
+    for path in directory.iterdir():
+        info = path.lstat()
+        if (not re.fullmatch(r'nr_fg-[0-9]{8}-[0-9]{6}\.log', path.name)
+                or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or linked(path)):
+            raise Refusal('foreign addon directory: unexpected file or link in dlssg')
+        count += 1
+    if not count:
+        raise Refusal('foreign addon directory')
 
 
 def private_dir(home, relative):
@@ -497,6 +549,10 @@ class Engine:
         configure(decoded(state['original']))
         if 'owned_hudless' in state:
             configure(decoded(state['owned_hudless']), HUDLESS_KEY)
+        if 'activation' in state:
+            if name != PROVIDER:
+                raise Refusal('activation policy provider mismatch')
+            configure(decoded(state['activation']), framegen_keys(state['output']))
         for relative in state['directories']:
             path = safe_path(root, relative)
             if (path != dest.parent and path != dest and
@@ -505,12 +561,10 @@ class Engine:
         return ini, dest
 
     def replay(self, root, state_path, pending_path, plan):
-        if plan.get('schema') != 1 or plan.get('root') != str(root) or plan.get('policy') not in (LEGACY_POLICY, HUD_POLICY):
+        if plan.get('schema') != 1 or plan.get('root') != str(root) or plan.get('policy') != activation_policy(plan['context']):
             raise Refusal('invalid pending transaction policy')
         ini, dest = self.validate_state(root, plan['context'])
         hud_owned = 'owned_hudless' in plan['context']
-        if (plan['policy'] == HUD_POLICY) != hud_owned:
-            raise Refusal('pending HUD ownership policy mismatch')
         action = plan['action']
         if action not in ('install', 'uninstall'):
             raise Refusal('pending transaction policy mismatch')
@@ -537,6 +591,8 @@ class Engine:
                 raise Refusal('pending update dropped directory ownership')
             if 'owned_hudless' in previous and previous['owned_hudless'] != plan['context'].get('owned_hudless'):
                 raise Refusal('pending update changed HUD ownership baseline')
+            if 'activation' in previous and 'activation' not in plan['context']:
+                raise Refusal('pending update dropped activation policy')
             prior_files = {safe_path(old_dest, path): expected for path, expected in previous['files'].items()}
         if plan['prune'] != prune:
             raise Refusal('pending directory policy mismatch')
@@ -550,7 +606,11 @@ class Engine:
                 raise Refusal('duplicate pending operation policy')
             seen.add(path)
             if path == ini:
-                if action == 'install':
+                if action == 'install' and plan['policy'] == FRAMEGEN_POLICY:
+                    expected = configure(before, framegen_keys(plan['context']['output']))
+                    if decoded(plan['context']['activation']) != activation_baseline(before, previous):
+                        raise Refusal('pending activation baseline mismatch')
+                elif action == 'install':
                     acquiring_hud = hud_owned and (previous is None or 'owned_hudless' not in previous)
                     if acquiring_hud and decoded(plan['context']['owned_hudless']) != before:
                         raise Refusal('pending HUD acquisition baseline mismatch')
@@ -559,7 +619,7 @@ class Engine:
                     if previous is not None and name == OLD_PROVIDER and acquiring_hud and after == configure(before, HUDLESS_KEY):
                         expected = after
                 else:
-                    expected = restore_owned_config(before, plan['context'])
+                    expected = restore_owned_config(before, plan['context'], saved=plan.get('saved_selectors', False))
                 if after != expected:
                     raise Refusal('pending INI write violates activation policy')
             elif migrating and path in prior_files:
@@ -589,6 +649,11 @@ class Engine:
             if current not in (before, after):
                 raise Refusal('foreign edit conflicts with pending transaction')
             operations.append((operation, path, current, after))
+        if action == 'install' and plan['policy'] == FRAMEGEN_POLICY and ini not in seen:
+            current = file_bytes(ini)
+            if (current != configure(current, framegen_keys(plan['context']['output']))
+                    or decoded(plan['context']['activation']) != activation_baseline(current, previous)):
+                raise Refusal('pending activation baseline mismatch')
         if previous is not None and any(path not in seen and prior_files.get(path) != expected
                                         for path, expected in allowed.items()):
             raise Refusal('pending update dropped file ownership')
@@ -669,11 +734,7 @@ class Engine:
                     return
             if not state or migrating:
                 dest = safe_path(library_root(root, ini), 'custom/' + name)
-                # The unified provider may already contain independent SR/RR
-                # files. Never adopt an existing FG subtree.
-                if dest.exists() and (name == OLD_PROVIDER or not dest.is_dir()
-                                      or safe_path(dest, 'dlssg').exists()):
-                    raise Refusal('foreign addon directory')
+                check_provider_slot(dest, name)
             operations = []
             previous = copy.deepcopy(state)
             def change(path, after, mode=0o644):
@@ -685,7 +746,7 @@ class Engine:
             if action == 'uninstall':
                 assert state is not None
                 current = ini.read_bytes()
-                restored = restore_owned_config(current, state)
+                restored = restore_owned_config(current, state, saved=True)
                 change(ini, restored, stat.S_IMODE(ini.stat().st_mode))
                 for name, expected in state['files'].items():
                     path = safe_path(dest, name)
@@ -701,10 +762,14 @@ class Engine:
                 current = ini.read_bytes()
                 hud_owned = self.manifest.get('activation_policy') == HUD_POLICY or (
                     previous is not None and 'owned_hudless' in previous)
-                check_selection(current, previous, hud_owned, name)
+                full_activation = self.manifest.get('activation_policy') == FRAMEGEN_POLICY and name == PROVIDER
+                if full_activation:
+                    output = selected_output(current)
                 if migrating:
                     state = None
                 payload = self.payload()
+                if state is None:
+                    check_provider_slot(safe_path(root, dest.relative_to(root)), name)
                 files = dict(state['files']) if state else {}
                 for member, content in payload.items():
                     path = safe_path(dest, member)
@@ -761,12 +826,18 @@ class Engine:
                             directories.add(str(path.relative_to(root)))
                             path = path.parent
                     state['directories'] = sorted(directories)
+                if full_activation:
+                    state['activation'] = encoded(activation_baseline(current, previous))
+                    state['output'] = output
+                    keys = framegen_keys(output)
+                else:
+                    keys = activation_keys(current, previous, hud_owned, name)
                 if hud_owned and 'owned_hudless' not in state:
                     # Acquire only this newly required key at today's displaced value.
                     state['owned_hudless'] = encoded(current)
                 if scan(root) != ini or file_bytes(ini) != current:
                     raise Refusal('OptiScaler.ini changed during addon acquisition')
-                change(ini, configure(current, activation_keys(current, previous, hud_owned, name)),
+                change(ini, configure(current, keys),
                        stat.S_IMODE(ini.stat().st_mode))
                 after_state, prune = state, []
                 if migrating:
@@ -779,12 +850,17 @@ class Engine:
                             change(path, None)
                     prune = [p for p in previous['directories'] if safe_path(root, p) != dest.parent]
             plan = {'schema': 1, 'root': str(root), 'operations': operations,
-                    'policy': HUD_POLICY if 'owned_hudless' in state else LEGACY_POLICY, 'action': action, 'context': state,
+                    'policy': activation_policy(state), 'action': action, 'context': state,
                     'prune': prune, 'state': after_state}
             if action == 'install' and previous is not None:
                 plan['previous'] = previous
+            if action == 'uninstall':
+                # Legacy pending plans keep their exact-line restoration rule.
+                plan['saved_selectors'] = True
             atomic(pending_path, json.dumps(plan, sort_keys=True).encode())
             self.replay(root, state_path, pending_path, plan)
+            if action == 'install' and full_activation:
+                print('ANR FG: applied', ', '.join(f'{k.decode()}={v.decode()}' for k, v in keys))
             print('ANR FG:', action, 'complete')
 
 

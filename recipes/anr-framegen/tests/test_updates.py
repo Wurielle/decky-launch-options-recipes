@@ -16,6 +16,7 @@ def previous_addon():
 
 def b19_engine(fixture):
     manifest = json.loads((fixtures.RECIPE / 'scripts/downloads.json').read_bytes())
+    manifest['activation_policy'] = 'anr-fg-three-keys-v1'
     manifest['downloads']['addon'] = json.loads((Path(__file__).parent / 'fixtures/vb19-addon.json').read_bytes())
     archive = Path(os.environ.get('ANR_TEST_B19_ARCHIVE', Path(tempfile.gettempdir()) / 'anr-fg-V.B19-addon.zip'))
     return fixtures.runtime().Engine(fixture.home, manifest, fetch=lambda _: archive.read_bytes())

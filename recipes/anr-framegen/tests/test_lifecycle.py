@@ -206,7 +206,7 @@ class Lifecycle(Fixture):
         engine.run('install', self.game)
         installed = self.ini.read_bytes()
         self.assertEqual(installed.count(b'[FrameGen]'), 0, 'reuse the existing spaced section')
-        self.assertIn(b'FGNvngxReplacement=Apex Neural Rendering\nDisableHudless=false\n[Other]', installed)
+        self.assertIn(b'FGNvngxReplacement=Apex Neural Rendering\nDisableHudless=false\nFGOutput=auto\n[Other]', installed)
         engine.run('install', self.game)
         self.ini.write_bytes(installed.replace(b'X=1', b'X=2'))
         engine.run('uninstall', self.game)

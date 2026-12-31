@@ -34,7 +34,7 @@ saved IDs. Removal of the saved option is not the uninstall action; select the n
 
 **Turn on DLSS/NVIDIA frame generation in the game's own settings.** This selects
 ANR as that provider; it does not add native DLSSG input support to games without
-it. It does not force FG enable/output, multipliers, GPU spoofing, or presets.
+it. It does not force FG enablement, multipliers, GPU spoofing, or presets.
 The shipped ANR defaults remain unchanged, including `model_size=large` and
 `max_generated=5`; those defaults are not proof of a selected or working 6X mode.
 Restart the game after changing provider settings.
@@ -51,9 +51,20 @@ Other installations must support custom providers. Version labels alone cannot
 establish compatibility.
 
 Clear conflicting FrameGen options in both global and game profiles, particularly
-**DLSSG input + XeFG output** presets. Use **nvngxfg** input and **Auto** output
-for ANR, or reset the corresponding INI values to `auto`. The helper reports
-conflicts and leaves explicit choices intact. It never writes `FGOutput`.
+**DLSSG input + XeFG output** presets. For ANR you can leave both dropdowns
+on **None**. ANR Install sets its input and resets the separate output to
+`auto` on each launch, even after an in-game save. OptiScaler
+[disables the separate output for NvngxFG](https://github.com/optiscaler/OptiScaler/blob/248994c93b947bc2974b9e40ccb0fc55701659a0/OptiScaler/dllmain.cpp#L1896-L1897).
+Explicit **nvngxfg** input and **Auto** or **No Frame Generation** output
+are compatible. An incompatible active override takes priority and stops
+ANR preparation with a diagnostic. For XeFG, uninstall ANR and select a
+compatible input such as DLSSG in the core recipe.
+
+Uninstall ANR **before** switching to an incompatible preset. If the core
+preset ran while ANR was active, its own rollback value can be \`nvngxfg\`.
+After removing ANR, selecting **None** can therefore bring that input back
+when the core retires the preset. Choose **Auto** for FrameGen Input and
+Output with core Install selected to explicitly reset both on every launch.
 
 ## Discovery, placement and configuration
 
@@ -87,7 +98,9 @@ Install verifies and places only the **45** files in
 is untouched. The official addon also contains SR/RR. This recipe skips those
 files, leaves shared `dlss/` content alone and does not change the upscaler,
 FSR Agility SDK or dynamic resolution. A pre-existing unowned `dlssg/` directory
-blocks installation. No upstream installer runs.
+blocks installation unless it contains only regular, single-link provider
+logs named `nr_fg-YYYYMMDD-HHMMSS.log`. Those logs remain unowned and
+survive Uninstall. No upstream installer runs.
 
 Only these settings are written, without quotes or inline comments:
 
@@ -96,6 +109,7 @@ Only these settings are written, without quotes or inline comments:
 FGInput=nvngxfg
 FGNvngxReplacement=Apex Neural Rendering
 DisableHudless=false
+FGOutput=auto
 ```
 
 V.B19 used the provider name `Apex Neural Rendering FG`. Install migrates an
@@ -104,11 +118,9 @@ unchanged old files. Edited `nr_fg.ini` is copied into the new provider while
 the original remains in place. Other modified files stay at their old paths.
 Uninstall can remove an old installation directly without downloading either ZIP.
 
-V.B19 and v0.2.1 require `DisableHudless=false`. First acquisition records the
-displaced value for Uninstall. Repeated Install repairs missing or `auto` settings
-after core configuration changes while keeping the original rollback values.
-Explicit edits to owned keys are retained and reported. Reset those keys to
-`auto` to let the recipe manage them again.
+V.B19 and v0.2.1 require `DisableHudless=false`. Install reapplies these four
+settings over stale menu selections. It keeps displaced edits for Uninstall
+and retains the earlier rollback values across formatting changes and repairs.
 
 Native custom-provider discovery scans `M/custom/<name>/dlssg/nvngx_dlssg.dll`.
 No registration file, ASI loader, `Plugins.Path`, or generic DLSS DLL override is
@@ -123,9 +135,8 @@ and is not fabricated here.
 - A durable write-ahead transaction records original/desired bytes **before**
   game changes. Every operation is preflighted. Retry completes an interrupted
   plan only when files still match its recorded before/after state. Recovery
-  validates an explicit three-key activation policy for new ownership and retains
-  the narrower two-key policy for legacy journals/pending plans. Legacy OFF never
-  changes the unowned HUD setting.
+  validates a four-key activation policy. Earlier two- and three-key plans
+  retain their original scope, including on Uninstall.
   Conflicting foreign changes fail closed, retain the journal, and require
   resolving that conflict; they are never silently overwritten.
 - ON installs payloads before selecting ANR. OFF restores configuration before
@@ -133,8 +144,8 @@ and is not fabricated here.
   INI's ordinary permission bits even under a restrictive umask.
 - With no intervening edit, OFF restores exact original INI bytes, including BOM,
   line endings, whitespace, missing keys/section, and final-newline state. With
-  edits, it restores only still-identical owned setting lines and retains other
-  current bytes. Repeated ON retains the original baseline.
+  edits, it restores only settings that still match the installed values,
+  including values reformatted by Save Settings. Later changes are retained.
 - Install updates an existing recipe-owned installation through the same
   transaction, replacing only unchanged owned payloads with unchanged permissions.
   Edited `nr_fg.ini`, other changed payloads, and permission changes are retained

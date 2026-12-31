@@ -165,7 +165,8 @@ def validate_ini_transaction(directory, transaction):
         backup = safe_target(directory, "backups/" + change["previous"])
         if digest(backup) != change["previous"]:
             raise InstallerError("Rollback backup failed verification")
-        data = restore_settings(backup.read_bytes(), policy["retired"])
+        data = restore_settings(backup.read_bytes(), policy["retired"],
+                                saved_selectors=policy.get("saved_selectors", False))
         data = edit_ini(data, {key: value for key, value in configuration.items() if key not in explicit})
         data = render_overrides(data, {key: configuration[key] for key in explicit})
         if hashlib.sha256(data).hexdigest() != change["next"]:
@@ -274,11 +275,11 @@ def edit_ini(data, settings, *, restoring=False):
     return (b"\xef\xbb\xbf" if bom else b"") + "".join(lines).encode("utf-8")
 
 
-def restore_settings(data, settings):
+def restore_settings(data, settings, *, saved_selectors=True):
     environment = {name: entry for name, entry in settings.items() if entry.get("environment")}
     if environment:
         from update_optiscaler_config import restore_overrides
-        data = restore_overrides(data, environment)
+        data = restore_overrides(data, environment, saved_selectors=saved_selectors)
     changes = {}
     for name, entry in settings.items():
         if entry.get("environment"):
@@ -364,9 +365,10 @@ def apply_install(game, target, files, state_home, *, proxy="dxgi", configuratio
                 for (section, name), value in configuration.items():
                     label = section + "." + name
                     if (section, name) in explicit_overrides:
-                        from update_optiscaler_config import entries
+                        from update_optiscaler_config import entries, matches_override
                         current = entries(data)[(section, name)]
-                        if label in managed_settings and current["value"] != managed_settings[label]["after"]:
+                        if label in managed_settings and not matches_override(
+                                (section, name), current["value"], managed_settings[label]["after"]):
                             # Active ENV is a fresh request. Retain the latest
                             # displaced overlay value, not an obsolete original.
                             del managed_settings[label]
@@ -430,6 +432,7 @@ def apply_install(game, target, files, state_home, *, proxy="dxgi", configuratio
             ini_policy[ini.relative_to(root).as_posix()] = {
                 "version": 1, "configuration": [[s, k, v] for (s, k), v in (configuration or {}).items()],
                 "explicit": [list(key) for key in explicit_overrides], "retired": retired_environment,
+                "saved_selectors": True,
             }
         state["transaction"] = {"before": previous, "changes": changes,
                                 "asi_only": asi_only and not explicit_overrides and not retired_environment,
@@ -1028,6 +1031,10 @@ def main(argv=None):
                    if entry.get("environment") and (entry["section"], entry["key"]) not in overrides}
         data = restore_settings(data, retired)
     effective = render_overrides(data, overrides)
+    if (overrides.get(("FrameGen", "FGOutput"), "auto").strip().lower() not in ("auto", "nofg")
+            and ini_value(effective, "FrameGen", "FGInput").lower() == "nvngxfg"):
+        print("OptiScaler ignores FGOutput with NvngxFG input. Select a compatible input "
+              "and uninstall ANR to use a separate output.")
     plan = build_plan(root, target, core, proxy=proxy, plugins=plugins, extra_libraries=libraries, configuration_data=effective)
     plan["settings"].update(settings)
     plan["settings"].update(overrides)

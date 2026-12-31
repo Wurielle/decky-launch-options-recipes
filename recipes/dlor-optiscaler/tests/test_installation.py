@@ -518,6 +518,75 @@ class InstallationTests(unittest.TestCase):
     xefg = {"OptiScaler_FrameGen_Enabled": "true", "OptiScaler_FrameGen_FGInput": "dlssg",
             "OptiScaler_FrameGen_FGOutput": "xefg"}
 
+    def test_framegen_reformatted_save_and_none_retire_original_selectors(self):
+        ini = self.target / "OptiScaler.ini"
+        self.asi_action("install", **self.xefg)
+        for action in ("upgrade", "install"):
+            saved = ini.read_bytes().replace(b"FGInput=dlssg", b"FGInput = DLSSG").replace(
+                b"FGOutput=xefg", b"FGOutput = XeFG").replace(b"Font=unchanged", b"Font=edited")
+            ini.write_bytes(saved)
+            self.asi_action(action, **self.xefg)
+            self.assertIn(b"FGInput =dlssg\r\nFGOutput =xefg", ini.read_bytes())
+            ini.write_bytes(saved)
+            self.asi_action(action)
+            self.assertIn(b"FGInput=auto\r\nFGOutput=auto", ini.read_bytes())
+            self.assertIn(b"Font=edited", ini.read_bytes())
+            self.asi_action("install", **self.xefg)
+        self.asi_action("uninstall")
+
+    def test_framegen_preset_over_anr_then_uninstall_none_and_explicit_auto(self):
+        # Use the actual ANR engine and a synthetic archive. The helpers have
+        # separate journals and neither has authority over the other's backup.
+        spec = importlib.util.spec_from_file_location(
+            "anr_fixture", HERE.parent / "anr-framegen/tests/test_lifecycle.py")
+        fixtures = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fixtures)
+        fixture = fixtures.Fixture()
+        fixture.home, fixture.fetches = self.directory, []
+        engine = fixture.synthetic_engine()
+        ini = self.target / "OptiScaler.ini"
+        ini.write_bytes(b"[FrameGen]\nEnabled=true\nFGInput=dlssg\nFGOutput=auto\n"
+                        b"FGNvngxReplacement=auto\nDisableHudless=auto\n[Plugins]\nLoadAsiPlugins=auto\n")
+        log = self.target / "OptiScaler/custom/Apex Neural Rendering/dlssg/nr_fg-20261231-175030.log"
+        log.parent.mkdir(parents=True)
+        log.write_bytes(b"keep")
+        enabled = {"OptiScaler_FrameGen_Enabled": "true"}
+        with patch.dict(os.environ, enabled, clear=True):
+            for action in ("install", "upgrade"):
+                self.asi_action(action, **enabled)
+            engine.run("install", self.game)
+        self.assertIn(b"FGInput=nvngxfg\nFGOutput=auto", ini.read_bytes())
+        for action in ("install", "upgrade"):
+            self.asi_action(action, **self.xefg)
+            with patch.dict(os.environ, self.xefg), self.assertRaisesRegex(fixtures.runtime().Refusal, "FGInput"):
+                engine.run("install", self.game)
+            self.assertIn(b"FGInput=dlssg\nFGOutput=xefg", ini.read_bytes())
+        engine.run("uninstall", self.game)
+        self.assertIn(b"FGInput=dlssg\nFGOutput=xefg", ini.read_bytes())
+        self.assertEqual(log.read_bytes(), b"keep")
+        # None retires the core preset to the previous input, whatever its source.
+        self.asi_action("install")
+        self.assertIn(b"FGInput=nvngxfg\nFGOutput=auto", ini.read_bytes())
+        for action in ("install", "upgrade"):
+            ini.write_bytes(ini.read_bytes().replace(b"FGOutput=auto", b"FGOutput = XeFG"))
+            self.asi_action(action, OptiScaler_FrameGen_FGInput="auto", OptiScaler_FrameGen_FGOutput="auto")
+            self.assertIn(b"FGInput=auto\nFGOutput =auto", ini.read_bytes())
+
+    def test_framegen_active_choices_win_over_changed_save_and_restore_edits(self):
+        ini = self.target / "OptiScaler.ini"
+        self.asi_action("install", **self.xefg)
+        saved = ini.read_bytes().replace(b"FGInput=dlssg", b"FGInput = NvngxFG").replace(
+            b"FGOutput=xefg", b"FGOutput = FSRFG").replace(b"Font=unchanged", b"Font=edited")
+        for action in ("install", "upgrade"):
+            ini.write_bytes(saved)
+            self.asi_action(action, **self.xefg)
+            self.assertIn(b"FGInput =dlssg\r\nFGOutput =xefg", ini.read_bytes())
+            self.asi_action(action, OptiScaler_FrameGen_FGOutput="auto", FrameGen_FGOutput="xefg")
+            self.assertIn(b"FGInput = NvngxFG\r\nFGOutput =auto", ini.read_bytes())
+        self.asi_action("uninstall")
+        self.assertIn(b"FGInput = NvngxFG\r\nFGOutput = FSRFG", ini.read_bytes())
+        self.assertIn(b"Font=edited", ini.read_bytes())
+
     def test_asi_default_after_save_allows_xefg_and_survives_uninstall(self):
         ini = self.target / "OptiScaler.ini"
         for first, saved in (("install", b"LoadAsiPlugins=auto"),
