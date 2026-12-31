@@ -3,11 +3,11 @@
   "downloads": {
     "optiscaler-0": {
       "repository": "optiscaler/OptiScaler-nightly",
-      "tag": "nightly-20261025",
-      "name": "OptiScaler_v10.0.0-pre1_20261025.7z",
-      "url": "https://github.com/optiscaler/OptiScaler-nightly/releases/download/nightly-20261025/OptiScaler_v10.0.0-pre1_20261025.7z",
-      "sha256": "6bb2e9cd6ac0204c76c974df1c202afb1fc7a765844a9ccf608103557aa595fe",
-      "size": 57146678,
+      "tag": "nightly-20261231",
+      "name": "OptiScaler_v10.0.1-pre1_20261231_248994c9.7z",
+      "url": "https://github.com/optiscaler/OptiScaler-nightly/releases/download/nightly-20261231/OptiScaler_v10.0.1-pre1_20261231_248994c9.7z",
+      "sha256": "b242b9df1a7311bacdc3f0bac102183c1e515133ce45fb84ef038be9a38427c0",
+      "size": 73086023,
       "channel": "nightly"
     },
     "optipatcher-0": {

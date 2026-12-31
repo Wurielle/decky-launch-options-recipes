@@ -3,17 +3,28 @@ import copy
 import json
 import os
 from pathlib import Path
+import tempfile
 import unittest
 import test_lifecycle as fixtures
 
-OLD_ARCHIVE = Path(os.environ.get('ANR_TEST_PREVIOUS_ARCHIVE', Path(os.environ['TMPDIR']) / 'anr-fg-V.B14-addon.zip'))
+OLD_ARCHIVE = Path(os.environ.get('ANR_TEST_PREVIOUS_ARCHIVE', Path(tempfile.gettempdir()) / 'anr-fg-V.B14-addon.zip'))
 
 
 def previous_addon():
     return json.loads((Path(__file__).parent / 'fixtures/vb14-addon.json').read_bytes())
 
 
+def b19_engine(fixture):
+    manifest = json.loads((fixtures.RECIPE / 'scripts/downloads.json').read_bytes())
+    manifest['downloads']['addon'] = json.loads((Path(__file__).parent / 'fixtures/vb19-addon.json').read_bytes())
+    archive = Path(os.environ.get('ANR_TEST_B19_ARCHIVE', Path(tempfile.gettempdir()) / 'anr-fg-V.B19-addon.zip'))
+    return fixtures.runtime().Engine(fixture.home, manifest, fetch=lambda _: archive.read_bytes())
+
+
 class Updates(fixtures.Fixture):
+    # Keep the original in-place V.B14 -> V.B19 provenance and recovery tests.
+    engine = b19_engine
+
     def old_engine(self):
         engine = self.engine()
         manifest = copy.deepcopy(engine.manifest)

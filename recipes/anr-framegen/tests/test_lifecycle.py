@@ -10,7 +10,7 @@ import unittest
 import zipfile
 
 RECIPE = Path(__file__).resolve().parents[1]
-ARCHIVE = Path(os.environ.get('ANR_TEST_ARCHIVE', Path(tempfile.gettempdir()) / 'anr-fg-V.B19-addon.zip'))
+ARCHIVE = Path(os.environ.get('ANR_TEST_ARCHIVE', Path(tempfile.gettempdir()) / 'anr-0.2.1-optiscaler-addon.zip'))
 from functools import cache
 
 
@@ -49,13 +49,11 @@ class Fixture(unittest.TestCase):
             return ARCHIVE.read_bytes()
         return mod.Engine(self.home, manifest, fetch=fetch)
 
-
-class Lifecycle(Fixture):
-    def test_synthetic_archive_reuses_cache_and_restores_original(self):
+    def synthetic_engine(self):
         manifest = json.loads((RECIPE / 'scripts/downloads.json').read_bytes())
         addon = manifest['downloads']['addon']
         data = b'fixture\r\n'
-        name = 'Apex Neural Rendering FG/dlssg/fixture.ini'
+        name = 'Apex Neural Rendering/dlssg/fixture.ini'
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, 'w') as archive:
             archive.writestr(name, data)
@@ -66,7 +64,15 @@ class Lifecycle(Fixture):
         def fetch(descriptor):
             self.fetches.append(descriptor['url'])
             return payload
-        engine = runtime().Engine(self.home, manifest, fetch)
+        return runtime().Engine(self.home, manifest, fetch)
+
+
+class Lifecycle(Fixture):
+    def test_synthetic_archive_reuses_cache_and_restores_original(self):
+        engine = self.synthetic_engine()
+        addon = engine.manifest['downloads']['addon']
+        name = next(iter(addon['members']))
+        data = b'fixture\r\n'
         for _ in range(2):
             engine.run('install', self.game)
             self.assertEqual((self.game / 'custom' / name).read_bytes(), data)
@@ -77,20 +83,20 @@ class Lifecycle(Fixture):
 
     def test_cold_enable_places_only_addon_and_native_settings(self):
         self.engine().run('install', self.game)
-        dest = self.game / 'custom/Apex Neural Rendering FG'
+        dest = self.game / 'custom/Apex Neural Rendering'
         with zipfile.ZipFile(ARCHIVE) as archive:
             for name in archive.namelist():
-                if name.startswith('Apex Neural Rendering FG/'):
+                if name.startswith('Apex Neural Rendering/dlssg/'):
                     self.assertEqual((dest / name.split('/', 1)[1]).read_bytes(), archive.read(name))
         self.assertIn(b'FGInput=nvngxfg\r\n', self.ini.read_bytes())
-        self.assertIn(b'FGNvngxReplacement=Apex Neural Rendering FG\r\n', self.ini.read_bytes())
+        self.assertIn(b'FGNvngxReplacement=Apex Neural Rendering\r\n', self.ini.read_bytes())
         self.assertEqual(self.ini.stat().st_mode & 0o777, 0o640)
         self.assertEqual(len(self.fetches), 1)
         self.assertFalse((self.game / 'dxgi.dll').exists())
 
     def test_foreign_addon_directory_is_never_adopted(self):
-        dest = self.game / 'custom/Apex Neural Rendering FG'
-        dest.mkdir(parents=True)
+        dest = self.game / 'custom/Apex Neural Rendering'
+        (dest / 'dlssg').mkdir(parents=True)
         foreign = dest / 'foreign.txt'
         foreign.write_text('mine')
         with self.assertRaisesRegex(runtime().Refusal, 'foreign'):
@@ -104,7 +110,7 @@ class Lifecycle(Fixture):
         changed = self.ini.read_bytes().replace(b'X=1', b'X=edited')
         self.ini.write_bytes(changed)
         self.ini.chmod(0o600)
-        owned = self.game / 'custom/Apex Neural Rendering FG/dlssg/nr_fg.ini'
+        owned = self.game / 'custom/Apex Neural Rendering/dlssg/nr_fg.ini'
         owned.write_bytes(b'user settings')
         self.engine().run('install', self.game)
         self.assertEqual(owned.read_bytes(), b'user settings')
@@ -155,9 +161,9 @@ class Lifecycle(Fixture):
         library.mkdir()
         self.ini.write_bytes(self.original + b'[Libraries]\r\nOptiDllPath=privatelib\r\n')
         self.engine().run('install', self.game)
-        self.assertTrue((library / 'custom/Apex Neural Rendering FG/dlssg/nvngx_dlssg.dll').is_file())
+        self.assertTrue((library / 'custom/Apex Neural Rendering/dlssg/nvngx_dlssg.dll').is_file())
         self.engine().run('uninstall', self.game)
-        self.assertFalse((library / 'custom/Apex Neural Rendering FG').exists())
+        self.assertFalse((library / 'custom/Apex Neural Rendering').exists())
         self.assertEqual(self.ini.read_bytes(), self.original + b'[Libraries]\r\nOptiDllPath=privatelib\r\n')
 
     def test_interrupted_writes_recover_on_retry_without_payload_on_off(self):
@@ -174,7 +180,7 @@ class Lifecycle(Fixture):
         engine.fetch = lambda _: self.fail('OFF must never fetch payloads')
         engine.run('uninstall', self.game)
         self.assertEqual(self.ini.read_bytes(), self.original)
-        self.assertFalse((self.game / 'custom/Apex Neural Rendering FG').exists())
+        self.assertFalse((self.game / 'custom/Apex Neural Rendering').exists())
         self.assertEqual(self.ini.stat().st_mode & 0o777, 0o640)
 
     def test_missing_keys_bom_no_final_newline_restore_with_unrelated_edit(self):
@@ -184,7 +190,7 @@ class Lifecycle(Fixture):
                 self.engine().run('install', self.game)
                 installed = self.ini.read_bytes()
                 self.assertIn(b'FGInput=nvngxfg', installed)
-                self.assertIn(b'FGNvngxReplacement=Apex Neural Rendering FG', installed)
+                self.assertIn(b'FGNvngxReplacement=Apex Neural Rendering', installed)
                 self.engine().run('uninstall', self.game)
                 self.assertEqual(self.ini.read_bytes(), original)
         self.ini.write_bytes(b'[Other]\nX=1\n')
@@ -200,7 +206,7 @@ class Lifecycle(Fixture):
         engine.run('install', self.game)
         installed = self.ini.read_bytes()
         self.assertEqual(installed.count(b'[FrameGen]'), 0, 'reuse the existing spaced section')
-        self.assertIn(b'FGNvngxReplacement=Apex Neural Rendering FG\nDisableHudless=false\n[Other]', installed)
+        self.assertIn(b'FGNvngxReplacement=Apex Neural Rendering\nDisableHudless=false\n[Other]', installed)
         engine.run('install', self.game)
         self.ini.write_bytes(installed.replace(b'X=1', b'X=2'))
         engine.run('uninstall', self.game)
@@ -290,7 +296,7 @@ class Lifecycle(Fixture):
             self.engine().run('uninstall', self.game)
             self.assertEqual(self.ini.read_bytes(), self.original)
             self.assertEqual(self.ini.stat().st_mode & 0o777, 0o640)
-            self.assertFalse((self.game / 'custom/Apex Neural Rendering FG').exists())
+            self.assertFalse((self.game / 'custom/Apex Neural Rendering').exists())
         self.assertEqual(len(self.fetches), 1)
 
 

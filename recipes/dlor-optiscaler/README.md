@@ -15,6 +15,12 @@ manage the same per-game add-on; select actions through one of them. See the
 [ANR instructions](../anr-framegen/README.md) for game-side frame generation and
 compatibility requirements.
 
+Install pins `nightly-20261231`, which supports the custom DLSSG provider in ANR
+v0.2.1. A failed Nightly metadata fetch after Install leaves that core in place.
+ANR installs Frame Generation only. Clear conflicting DLSSG input and XeFG output
+presets in both global and game options. Use `FGInput=nvngxfg` and `FGOutput=auto`.
+ANR reports conflicting choices without overriding them.
+
 Nightly configuration controls, including FSR4 model/GPU support and XeFG/DLSSG MFG, are bundled in this recipe. Select them in the **DLOR OptiScaler** group; the separate **OptiScaler** recipe targets legacy v0.9 and must not supply conflicting settings to a v10 installation. See the [versioned settings documentation](../optiscaler/README.md). The bundled Nightly Upgrade option is compatible and explicitly opts the core into latest resolution. Unselected dropdowns preserve the INI; selected settings are explicit environment overrides.
 
 - **DLOR OptiScaler:** an ungrouped action dropdown with **None** (default), **Install**, and **Uninstall**. Install and Uninstall run on each launch while selected. Choosing None stops helper execution without uninstalling. The legacy `dlor-optiscaler` ID belongs to None so re-importing clears the old automatic OFF uninstaller.
@@ -134,7 +140,13 @@ the bytes before running a private copy and exercises managed preparation
 and legacy nightly extraction with synthetic files and simulated HTTP responses.
 No game or extracted payload runs.
 
-The pinned official `nightly-20261025` archive (`OptiScaler_v10.0.0-pre1_20261025.7z`) matched GitHub SHA256 `6bb2e9cd6ac0204c76c974df1c202afb1fc7a765844a9ccf608103557aa595fe`. A disposable nested game tree exercised its real 18-file payload through bundled → SDK → all eight optimized GPU/variant choices → bundled → Uninstall, using the physical installer transaction and previously verified cached payloads. Installed upscaler hashes matched the selected SDK/archive member, unrelated INI bytes remained intact, obsolete notices were removed, and Uninstall left no game files. No DLL or setup program was executed; this direct-installer check is separate from published-source runner verification.
+The [pinned nightly](https://github.com/optiscaler/OptiScaler-nightly/releases/tag/nightly-20261231)
+`OptiScaler_v10.0.1-pre1_20261231_248994c9.7z` matched the published size of
+73,086,023 bytes and SHA256 `b242b9df1a7311bacdc3f0bac102183c1e515133ce45fb84ef038be9a38427c0`.
+Its bundled `OptiScaler/custom/Custom Plugins README.txt` describes custom DLSSG
+providers. A disposable nested game tree exercised Install, Upgrade, a simulated
+metadata outage, ANR selection and removal with the verified archives and an inert
+OptiPatcher fixture. No DLL, setup program or game was executed.
 
 Offline tests also use explicitly synthetic PE/SDK fixtures for discovery, corruption, rollback, config ownership, source verification, and game-command handoff. Launcher tests execute the real DLO parser at commit `a3996e590b61f0a985a0182cb89278a4850e39f6` and the backend-installed, unchanged helper-only runner against harmless game/installer fixtures. To run them, set `DLO_CONSUMER_SOURCE` to a directory containing that revision's unmodified `run.py` and `shared.py`; their SHA256 values are checked. Run `python3 -I -B -m unittest discover -s recipes/dlor-optiscaler/tests -p 'test_*.py' -v` with the repository's Node toolchain/dependencies available. Source transfers, including failed/partial responses, are local fixtures; no mod or game binary is executed by these tests. Coverage includes no downloads or helper execution for default/explicit None and legacy toggle states, exact short action strings, Install/Uninstall/failure continuation and declared Wine policy, other DLO-managed Wine assignments, quoted/space/Unicode paths, argv/stdin/descriptor preservation, cold/warm/corrupt source caches, partial-transfer cleanup, home/cache symlink boundaries, logging retention/fallback, and untrusted bytecode. It does not claim the removed bootstrap's acquisition or parent-only cancellation semantics.
 

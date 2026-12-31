@@ -97,7 +97,8 @@ class VersionTests(unittest.TestCase):
             for option in choices:
                 with self.subTest(choice=option["valueName"]):
                     ini.write_bytes(original)
-                    with patch.dict(os.environ, assignments(option), clear=True), contextlib.redirect_stdout(io.StringIO()):
+                    # Preserve the Linux-only updater's case-sensitive variable names on Windows.
+                    with patch.object(os, "environ", assignments(option)), contextlib.redirect_stdout(io.StringIO()):
                         self.legacy.update_optiscaler_config(ini)
                     entries = self.updater.entries(ini.read_bytes())
                     self.assertEqual(tuple(entries[("V-Sync", key)]["value"]

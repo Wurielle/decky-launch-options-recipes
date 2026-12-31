@@ -181,7 +181,7 @@ class ScriptTests(unittest.TestCase):
                     game.mkdir()
                 if recipe == 'anr-framegen':
                     (game / 'OptiScaler.ini').write_bytes(b'[FrameGen]\n')
-                    (game / 'custom/Apex Neural Rendering FG').mkdir(parents=True)
+                    (game / 'custom/Apex Neural Rendering/dlssg').mkdir(parents=True)
                 bundle = 'dlor-optiscaler' if recipe == 'optiscaler' else recipe
                 pin = RECIPES / bundle / 'actions/source.json'
                 if pin.exists():

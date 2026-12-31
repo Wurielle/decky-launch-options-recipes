@@ -26,7 +26,7 @@ case "$url" in
     if [[ ${ANR_CORRUPT_SOURCE:-} == manifest ]]; then printf 'bad json' > "$output"; else cp "$ANR_FIXTURE_SCRIPTS/downloads.json" "$output"; fi ;;
   */loader.py)
     if [[ ${ANR_CORRUPT_SOURCE:-} == loader ]]; then printf 'raise RuntimeError("unverified code executed")' > "$output"; else cp "$ANR_FIXTURE_SCRIPTS/loader.py" "$output"; fi ;;
-  */anr-fg-*-addon.zip)
+  */anr-*-optiscaler-addon.zip)
     [[ ${ANR_FAIL_PAYLOAD:-} != 1 ]] || exit 28
     if [[ ${ANR_BLOCK_PAYLOAD:-} == 1 ]]; then printf '%s' "$$" > "$ANR_CURL_PID"; exec sleep 180; fi
     cp "$ANR_TEST_ARCHIVE" "$output" ;;
@@ -66,7 +66,7 @@ class Bootstrap(unittest.TestCase):
         env = dict(os.environ, HOME=str(home), PATH=str(bins) + ':' + os.environ['PATH'],
                    ANR_TRANSPORT_LOG=str(root / 'transport.log'), ANR_MASK_LOG=str(root / 'mask.log'),
                    ANR_CURL_PID=str(root / 'curl.pid'), ANR_FIXTURE_SCRIPTS=str(scripts),
-                   ANR_TEST_ARCHIVE=os.environ.get('ANR_TEST_ARCHIVE', str(Path(os.environ['TMPDIR']) / 'anr-fg-V.B19-addon.zip')))
+                   ANR_TEST_ARCHIVE=os.environ.get('ANR_TEST_ARCHIVE', str(Path(os.environ['TMPDIR']) / 'anr-0.2.1-optiscaler-addon.zip')))
         return root, scripts, home, game, env
 
     def invoke(self, scripts, game, env, action='install', check=True):
@@ -82,7 +82,7 @@ class Bootstrap(unittest.TestCase):
         for action in ('install', 'install', 'uninstall', 'uninstall'):
             self.invoke(scripts, game, env, action)
             if action == 'install':
-                self.assertTrue((game / 'custom/Apex Neural Rendering FG/dlssg/nvngx_dlssg.dll').is_file())
+                self.assertTrue((game / 'custom/Apex Neural Rendering/dlssg/nvngx_dlssg.dll').is_file())
         self.assertEqual((game / 'OptiScaler.ini').read_bytes(), original)
         self.assertEqual((game / 'OptiScaler.ini').stat().st_mode & 0o777, 0o640)
         self.assertEqual((root / 'mask.log').read_text().splitlines(), ['0027'] * 4)

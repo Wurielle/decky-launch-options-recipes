@@ -42,6 +42,47 @@ class InstallationTests(unittest.TestCase):
             result[relative] = path
         return result
 
+    def test_pinned_custom_provider_core_survives_failed_fresh_upgrade(self):
+        import artifacts
+        import game_discovery
+        downloads = json.loads((HERE / 'scripts/downloads.json').read_bytes())['downloads']
+        pin = downloads['optiscaler-0']
+        self.assertEqual(pin['tag'], 'nightly-20261231')
+        self.assertEqual(pin['sha256'], 'b242b9df1a7311bacdc3f0bac102183c1e515133ce45fb84ef038be9a38427c0')
+        self.assertEqual(pin['size'], 73086023)
+        ini = (HERE.parent / 'optiscaler/tests/fixtures/nightly-10.ini').read_bytes()
+        self.assertIn(b'custom FG', ini)
+        self.files({'OptiScaler.dll': b'custom provider core', 'OptiScaler.ini': ini,
+                    'OptiScaler/custom/Custom Plugins README.txt': b'custom provider',
+                    'OptiScaler/libxess_fg.dll': b'fixture'})
+        release = [{'tag_name': pin['tag'], 'draft': False, 'assets': [{
+            'name': pin['name'], 'browser_download_url': pin['url'],
+            'size': pin['size'], 'digest': 'sha256:' + pin['sha256']}]}]
+        with (patch.dict(os.environ, HOME=str(self.directory), USERPROFILE=str(self.directory)),
+              patch.object(artifacts, 'GAME_ROOT', None, create=True),
+              patch.object(artifacts, 'DOWNLOADS', downloads),
+              patch.object(artifacts, '_open', side_effect=TimeoutError('offline')) as request,
+              patch.object(game_discovery, 'discover_game_directory', return_value=self.target),
+              patch.object(self.installer, 'cached_package', return_value=self.payload) as package,
+              patch.object(self.installer, 'optional_components', return_value=({}, {}, {}, []))):
+            os.environ.pop('DLOR_OPTISCALER_ACTION', None)
+            os.environ.pop('DLOR_OPTISCALER_LATEST', None)
+            self.assertEqual(self.installer.main(['install', str(self.game)]), 0)
+            request.assert_not_called()
+            self.assertEqual(package.call_args.args[0]['sha256'], pin['sha256'])
+            journal = next((self.directory / '.dlor/state/dlor-optiscaler').glob('*/state.json'))
+            before = journal.read_bytes()
+            self.assertEqual(json.loads(before)['components'][0]['sha256'], pin['sha256'])
+            with self.assertRaisesRegex(TimeoutError, 'offline'):
+                self.installer.main(['upgrade', str(self.game)])
+            self.assertEqual(journal.read_bytes(), before)
+            self.assertEqual((self.target / 'dxgi.dll').read_bytes(), b'custom provider core')
+            request.side_effect = None
+            request.return_value = io.BytesIO(json.dumps(release).encode())
+            self.assertEqual(self.installer.main(['upgrade', str(self.game)]), 0)
+            self.assertEqual(package.call_args.args[0]['sha256'], pin['sha256'])
+            self.assertEqual((self.target / 'dxgi.dll').read_bytes(), b'custom provider core')
+
     def test_clean_name_discovery_installs_and_removes_only_renderer_files(self):
         from test_discovery import synthetic_pe
         game = self.directory / 'Cyberpunk 2077'

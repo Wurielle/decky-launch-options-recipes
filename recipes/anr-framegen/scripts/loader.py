@@ -60,19 +60,69 @@ def setting_lines(data):
         key = re.match(rb'^\s*([^;#=\s]+)\s*=(.*?)[\r\n]*$', line)
         if key:
             pair = (section, key[1].lower())
-            if pair in found and pair in ((b'framegen', b'fginput'), (b'framegen', b'fgnvngxreplacement'), (b'framegen', b'disablehudless'), (b'libraries', b'optidllpath')):
+            if pair in found and pair in ((b'framegen', b'fginput'), (b'framegen', b'fgoutput'), (b'framegen', b'fgnvngxreplacement'), (b'framegen', b'disablehudless'), (b'libraries', b'optidllpath')):
                 raise Refusal('duplicate configuration key')
             found[pair] = (index, key[2].strip())
     return lines, found
 
 
-PROVIDER_KEYS = ((b'FGInput', b'nvngxfg'), (b'FGNvngxReplacement', b'Apex Neural Rendering FG'))
+OLD_PROVIDER = 'Apex Neural Rendering FG'
+PROVIDER = 'Apex Neural Rendering'
 HUDLESS_KEY = ((b'DisableHudless', b'false'),)
 LEGACY_POLICY = 'anr-fg-two-keys-v1'
 HUD_POLICY = 'anr-fg-three-keys-v1'
 
 
-def configure(data, keys=PROVIDER_KEYS):
+def provider(descriptor):
+    if not isinstance(descriptor, dict):
+        raise Refusal('ownership policy provenance mismatch')
+    return OLD_PROVIDER if str(descriptor.get('tag', '')).startswith('FG-V.') else PROVIDER
+
+
+def selectors(name):
+    return ((b'FGInput', b'nvngxfg'), (b'FGNvngxReplacement', name.encode()))
+
+
+def activation_keys(data, previous, hud_owned, name):
+    """Derive replayable writes from journal bytes alone, never launch options."""
+    _, found = setting_lines(data)
+    keys = selectors(name) + (HUDLESS_KEY if hud_owned else ())
+    if previous is None:
+        return keys
+    # A core rewrite can remove a key or put it back on auto. Keep explicit
+    # edits, except for the first acquisition of the third key on B19 upgrade.
+    def reset(key):
+        current = found.get((b'framegen', key.lower()), (0, b''))[1].lower()
+        return (current in (b'', b'auto')
+                or (key == b'DisableHudless' and 'owned_hudless' not in previous)
+                or (key == b'FGNvngxReplacement' and name != provider(previous['provenance'])
+                    and current == OLD_PROVIDER.lower().encode()))
+    return tuple((key, value) for key, value in keys if reset(key))
+
+
+def check_selection(data, previous, hud_owned, provider_name):
+    _, found = setting_lines(data)
+    keys = selectors(provider_name) + (HUDLESS_KEY if hud_owned else ()) + ((b'FGOutput', b'auto'),)
+    writing = dict(activation_keys(data, previous, hud_owned, provider_name))
+    for key, desired in keys:
+        name = key.decode('ascii')
+        # Match the core configurator's assignment precedence. A preset can
+        # still be selected even when the core helper failed before writing.
+        selected = next((os.environ[prefix + name] for prefix in
+                         ('OptiScaler_FrameGen_', 'FrameGen_', '') if prefix + name in os.environ), '')
+        current = found.get((b'framegen', key.lower()), (0, b''))[1].lower()
+        if (selected.strip().lower().encode() not in (b'', b'auto', desired.lower())
+                or (key == b'FGOutput' and current not in (b'', b'auto'))
+                or (key == b'FGInput' and current == b'dlssg')
+                or (previous is None and key != b'DisableHudless' and current not in (b'', b'auto', desired.lower()))):
+            raise Refusal(f'Conflicting {name} selection. Clear DLSSG input / XeFG output and other '
+                          'FrameGen overrides or select FGInput=nvngxfg and FGOutput=auto for ANR.')
+        if key not in writing and key != b'FGOutput' and current != desired.lower():
+            print(f'ANR FG: preserving edited {name}. ANR requires {name}={desired.decode("ascii")}.',
+                  file=sys.stderr)
+
+
+def configure(data, keys=selectors(PROVIDER)):
     bom = b'\xef\xbb\xbf' if data.startswith(b'\xef\xbb\xbf') else b''
     body = data[len(bom):]
     newline = b'\r\n' if b'\r\n' in body else b'\n'
@@ -105,7 +155,7 @@ def configure(data, keys=PROVIDER_KEYS):
     return bom + body
 
 
-def restore_config(current, original, keys=PROVIDER_KEYS):
+def restore_config(current, original, keys=selectors(PROVIDER)):
     installed = configure(original, keys)
     if current == installed:
         return original
@@ -139,7 +189,7 @@ def restore_config(current, original, keys=PROVIDER_KEYS):
 def restore_owned_config(current, state):
     if 'owned_hudless' in state:
         current = restore_config(current, decoded(state['owned_hudless']), HUDLESS_KEY)
-    return restore_config(current, decoded(state['original']))
+    return restore_config(current, decoded(state['original']), selectors(provider(state['provenance'])))
 
 
 def linked(path):
@@ -191,16 +241,20 @@ def scan(root):
     if not root.is_dir():
         raise Refusal('game directory missing')
     anchors = []
-    for directory, dirs, files in os.walk(root, followlinks=False):
-        names = dirs + files
-        if len({name.casefold() for name in names}) != len(names):
-            raise Refusal('case collision in game tree')
-        for name in names:
-            path = Path(directory) / name
-            if linked(path):
-                raise Refusal('symlink in game tree')
-            if name.casefold() == 'optiscaler.ini' and path.is_file():
-                anchors.append(path)
+    pending = [root]
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                path = Path(entry.path)
+                anchor = entry.name.casefold() == 'optiscaler.ini'
+                if linked(path):
+                    if anchor:
+                        raise Refusal('symlink OptiScaler.ini')
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(path)
+                elif anchor and entry.is_file(follow_symlinks=False):
+                    anchors.append(safe_path(root, path.relative_to(root)))
     if len(anchors) != 1:
         raise Refusal('need exactly one OptiScaler.ini')
     return anchors[0]
@@ -214,6 +268,8 @@ def library_root(root, ini):
     else:
         value = value.replace('\\', '/')
         if os.name == 'nt' and Path(value).is_absolute():
+            if not Path(value).is_relative_to(root):
+                raise Refusal('OptiDllPath outside game')
             selected = safe_path(root, Path(value).relative_to(root))
             return selected if selected.is_dir() else ini.parent
         if value[:3].casefold() == 'z:/':
@@ -273,9 +329,34 @@ def file_mode(path):
 
 
 def file_bytes(path):
-    if path.is_symlink() or (path.exists() and not path.is_file()):
+    if linked(path) or (path.exists() and not path.is_file()):
         raise Refusal('unsafe file type')
     return path.read_bytes() if path.exists() else None
+
+
+def check_core(home, root, key, ini):
+    """Only reject a proven pre-custom-provider DLOR core, never a version string."""
+    journal = safe_path(home, f'.dlor/state/dlor-optiscaler/{key}/state.json')
+    if not journal.is_file():
+        return
+    state = json.loads(journal.read_bytes())
+    old_archive = '6bb2e9cd6ac0204c76c974df1c202afb1fc7a765844a9ccf608103557aa595fe'
+    if (state.get('root') != str(root) or not state.get('components')
+            or state['components'][0].get('sha256') != old_archive):
+        return
+    proxy = state.get('proxy', '')
+    if not re.fullmatch('[a-z0-9]+', proxy):
+        return
+    path = safe_path(ini.parent, proxy + '.dll')
+    record = state['files'].get(path.relative_to(root).as_posix())
+    if record and path.is_file():
+        with path.open('rb') as stream:
+            sha = hashlib.sha256()
+            for block in iter(lambda: stream.read(1024 * 1024), b''):
+                sha.update(block)
+            if sha.hexdigest() == record['installed']:
+                raise Refusal('OptiScaler nightly-20261025 lacks custom DLSSG providers. '
+                              'Run DLOR OptiScaler Install or Nightly Upgrade before ANR.')
 
 
 def recorded_files(descriptor):
@@ -288,13 +369,17 @@ def recorded_files(descriptor):
     if not isinstance(descriptor, dict):
         raise Refusal('ownership policy provenance mismatch')
     tag = descriptor.get('tag', '')
-    if (descriptor.get('repository') != 'apex-compute/ANR' or
-            not isinstance(tag, str) or not re.fullmatch(r'FG-V\.[A-Za-z0-9][A-Za-z0-9._-]{0,40}', tag)):
+    if descriptor.get('repository') != 'apex-compute/ANR' or not isinstance(tag, str):
         raise Refusal('ownership policy provenance mismatch')
-    asset = 'anr-fg-' + tag.removeprefix('FG-') + '-addon.zip'
+    if re.fullmatch(r'FG-V\.[A-Za-z0-9][A-Za-z0-9._-]{0,40}', tag):
+        asset = 'anr-fg-' + tag.removeprefix('FG-') + '-addon.zip'
+    elif re.fullmatch(r'v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}', tag):
+        asset = 'anr-' + tag[1:] + '-optiscaler-addon.zip'
+    else:
+        raise Refusal('ownership policy provenance mismatch')
     if (descriptor.get('asset') != asset or
             descriptor.get('url') != 'https://github.com/apex-compute/ANR/releases/download/' + tag + '/' + asset or
-            type(descriptor.get('size')) is not int or not 0 < descriptor['size'] <= 32 * 1024 * 1024 or
+            type(descriptor.get('size')) is not int or not 0 < descriptor['size'] <= 96 * 1024 * 1024 or
             not re.fullmatch(r'[a-f0-9]{64}', str(descriptor.get('sha256', ''))) or
             not re.fullmatch(r'[a-f0-9]{40}', str(descriptor.get('code_revision', '')))):
         raise Refusal('ownership policy provenance mismatch')
@@ -307,16 +392,17 @@ def recorded_files(descriptor):
             raise Refusal('ownership policy member provenance mismatch')
         path = item['path']
         parts = path.split('/')
+        legacy_doc = provider(descriptor) == OLD_PROVIDER and path in ('README.txt', 'nr_fg_package.json')
         if (any(not part or part in ('.', '..') or ':' in part or '\\' in part or part.endswith((' ', '.')) for part in parts) or
-                path.casefold() in seen or (path not in ('README.txt', 'nr_fg_package.json') and not path.startswith('dlssg/')) or
-                name != (path if path in ('README.txt', 'nr_fg_package.json') else 'Apex Neural Rendering FG/' + path) or
+                path.casefold() in seen or (not legacy_doc and not path.startswith('dlssg/')) or
+                name != (path if legacy_doc else provider(descriptor) + '/' + path) or
                 type(item.get('size')) is not int or not 0 < item['size'] <= 32 * 1024 * 1024 or
                 not re.fullmatch(r'[a-f0-9]{64}', str(item.get('sha256', '')))):
             raise Refusal('ownership policy member provenance mismatch')
         seen.add(path.casefold())
         total += item['size']
         result[path] = item['sha256']
-    if total > 32 * 1024 * 1024:
+    if total > 48 * 1024 * 1024:
         raise Refusal('ownership policy member size mismatch')
     return result
 
@@ -375,8 +461,9 @@ class Engine:
                     raise Refusal('unsafe archive member')
                 seen.add(info.filename.casefold())
                 total += info.file_size
-                if total > 32 * 1024 * 1024:
+                if total > 128 * 1024 * 1024:
                     raise Refusal('archive expanded-size limit')
+            recorded_files(desc)
             for name, item in desc['members'].items():
                 if archive.getinfo(name).file_size != item['size']:
                     raise Refusal('archive member size mismatch')
@@ -394,10 +481,12 @@ class Engine:
             raise Refusal('invalid ownership journal')
         ini = safe_path(root, state['ini'])
         dest = safe_path(root, state['dest'])
-        if ini != scan(root) or dest.name.casefold() != 'apex neural rendering fg' or dest.parent.name.casefold() != 'custom':
+        name = provider(state['provenance'])
+        if ini != scan(root) or dest.name.casefold() != name.casefold() or dest.parent.name.casefold() != 'custom':
             raise Refusal('ownership policy anchor mismatch')
         retained = state.get('previous_provenance', [])
-        if not isinstance(retained, list) or len(retained) > 128:
+        if (not isinstance(retained, list) or len(retained) > 128
+                or any(provider(item) != name for item in retained)):
             raise Refusal('ownership policy retained provenance mismatch')
         sources = [recorded_files(item) for item in [state['provenance'], *retained]]
         expected = set().union(*(set(source) for source in sources))
@@ -410,7 +499,8 @@ class Engine:
             configure(decoded(state['owned_hudless']), HUDLESS_KEY)
         for relative in state['directories']:
             path = safe_path(root, relative)
-            if path != dest.parent and path != dest and dest not in path.parents:
+            if (path != dest.parent and path != dest and
+                    (dest not in path.parents or path.relative_to(dest).parts[0].casefold() != 'dlssg')):
                 raise Refusal('ownership policy directory mismatch')
         return ini, dest
 
@@ -422,23 +512,34 @@ class Engine:
         if (plan['policy'] == HUD_POLICY) != hud_owned:
             raise Refusal('pending HUD ownership policy mismatch')
         action = plan['action']
-        if action not in ('install', 'uninstall') or plan['prune'] != (plan['context']['directories'] if action == 'uninstall' else []):
+        if action not in ('install', 'uninstall'):
             raise Refusal('pending transaction policy mismatch')
+        prune = plan['context']['directories'] if action == 'uninstall' else []
         if plan['state'] != (plan['context'] if action == 'install' else None):
             raise Refusal('pending state policy mismatch')
         allowed = {safe_path(dest, name): expected for name, expected in plan['context']['files'].items()}
         previous = plan.get('previous')
         prior_files = {}
+        migrating = False
+        name = provider(plan['context']['provenance'])
         if previous is not None:
-            if action != 'install' or self.validate_state(root, previous) != (ini, dest):
+            old_ini, old_dest = self.validate_state(root, previous)
+            migrating = old_dest != dest
+            if action != 'install' or old_ini != ini:
                 raise Refusal('pending update policy mismatch')
-            if any(previous[key] != plan['context'][key] for key in ('root', 'ini', 'dest', 'original')):
+            if any(previous[key] != plan['context'][key] for key in ('root', 'ini', 'original')):
                 raise Refusal('pending update changed original context')
-            if not set(previous['directories']) <= set(plan['context']['directories']):
+            if migrating:
+                if old_dest.parent != dest.parent or provider(previous['provenance']) != OLD_PROVIDER or name != PROVIDER:
+                    raise Refusal('pending provider migration mismatch')
+                prune = [p for p in previous['directories'] if safe_path(root, p) != dest.parent]
+            if not (set(previous['directories']) - set(prune)) <= set(plan['context']['directories']):
                 raise Refusal('pending update dropped directory ownership')
             if 'owned_hudless' in previous and previous['owned_hudless'] != plan['context'].get('owned_hudless'):
                 raise Refusal('pending update changed HUD ownership baseline')
-            prior_files = {safe_path(dest, name): expected for name, expected in previous['files'].items()}
+            prior_files = {safe_path(old_dest, path): expected for path, expected in previous['files'].items()}
+        if plan['prune'] != prune:
+            raise Refusal('pending directory policy mismatch')
         operations = []
         seen = set()
         for operation in plan['operations']:
@@ -453,12 +554,25 @@ class Engine:
                     acquiring_hud = hud_owned and (previous is None or 'owned_hudless' not in previous)
                     if acquiring_hud and decoded(plan['context']['owned_hudless']) != before:
                         raise Refusal('pending HUD acquisition baseline mismatch')
-                    keys = PROVIDER_KEYS if previous is None else ()
-                    expected = configure(before, keys + (HUDLESS_KEY if acquiring_hud else ()))
+                    expected = configure(before, activation_keys(before, previous, hud_owned, name))
+                    # Older interrupted two-to-three-key upgrades only wrote HUD.
+                    if previous is not None and name == OLD_PROVIDER and acquiring_hud and after == configure(before, HUDLESS_KEY):
+                        expected = after
                 else:
                     expected = restore_owned_config(before, plan['context'])
                 if after != expected:
                     raise Refusal('pending INI write violates activation policy')
+            elif migrating and path in prior_files:
+                if before is None or digest(before) != prior_files[path] or after is not None:
+                    raise Refusal('pending migration removed a foreign file')
+            elif migrating and path == dest / 'dlssg/nr_fg.ini' and after is not None and digest(after) != allowed.get(path):
+                # The only non-release bytes we may copy are the user's old FG
+                # preferences, into an empty slot. Never delete their original.
+                source = safe_path(old_dest, 'dlssg/nr_fg.ini')
+                if (before is not None or source not in prior_files or path not in allowed
+                        or source in {safe_path(root, op['path']) for op in plan['operations']}
+                        or after != file_bytes(source)):
+                    raise Refusal('pending FG preference migration mismatch')
             elif path not in allowed or (action == 'install' and (
                     after is None or digest(after) != allowed[path] or
                     (before is not None and digest(before) != prior_files.get(path)))) or (action == 'uninstall' and (after is not None or before is None or digest(before) != allowed[path])):
@@ -522,7 +636,7 @@ class Engine:
         # Canonicalize only this trusted root, before discovery/lock/journal keys;
         # paths discovered beneath it still use symlink-rejecting validation.
         root = Path(root).resolve(strict=True)
-        ini = scan(root)
+        scan(root)
         key = digest(os.fsencode(root))
         state_path = safe_path(self.cache, key + '.json')
         pending_path = safe_path(self.cache, key + '.pending.json')
@@ -534,22 +648,31 @@ class Engine:
             else:
                 import fcntl
                 fcntl.flock(lock, fcntl.LOCK_EX)
-            scan(root)
+            ini = scan(root)
             raw = file_bytes(pending_path)
             if raw is not None:
                 self.replay(root, state_path, pending_path, json.loads(raw))
             raw = file_bytes(state_path)
             state = json.loads(raw) if raw is not None else None
+            name = provider(self.manifest['downloads']['addon'])
+            migrating = False
             if state:
                 _, dest = self.validate_state(root, state)
                 if action == 'install' and library_root(root, ini) != dest.parent.parent:
                     raise Refusal('OptiDllPath changed while addon is owned')
+                migrating = action == 'install' and provider(state['provenance']) != name
+                if migrating:
+                    old_dest = dest
             else:
                 if action == 'uninstall':
                     print('ANR FG: no owned addon; nothing to remove')
                     return
-                dest = safe_path(library_root(root, ini), 'custom/Apex Neural Rendering FG')
-                if dest.exists():
+            if not state or migrating:
+                dest = safe_path(library_root(root, ini), 'custom/' + name)
+                # The unified provider may already contain independent SR/RR
+                # files. Never adopt an existing FG subtree.
+                if dest.exists() and (name == OLD_PROVIDER or not dest.is_dir()
+                                      or safe_path(dest, 'dlssg').exists()):
                     raise Refusal('foreign addon directory')
             operations = []
             previous = copy.deepcopy(state)
@@ -574,17 +697,28 @@ class Engine:
                 prune = state['directories']
                 after_state = None
             else:
+                check_core(self.home, root, key, ini)
+                current = ini.read_bytes()
+                hud_owned = self.manifest.get('activation_policy') == HUD_POLICY or (
+                    previous is not None and 'owned_hudless' in previous)
+                check_selection(current, previous, hud_owned, name)
+                if migrating:
+                    state = None
                 payload = self.payload()
                 files = dict(state['files']) if state else {}
-                for name, content in payload.items():
-                    path = safe_path(dest, name)
+                for member, content in payload.items():
+                    path = safe_path(dest, member)
                     before = file_bytes(path)
-                    if state and name not in state['files'] and before is not None:
+                    if (not state or member not in state['files']) and before is not None:
                         raise Refusal('foreign file collides with addon update')
-                    if before is None or (state and digest(before) == state['files'].get(name)
+                    if migrating and member == 'dlssg/nr_fg.ini' and member in previous['files']:
+                        preferences = file_bytes(safe_path(old_dest, member))
+                        if preferences is not None and digest(preferences) != previous['files'][member]:
+                            content = preferences
+                    if before is None or (state and digest(before) == state['files'].get(member)
                                           and file_mode(path) == 0o644):
                         change(path, content)
-                        files[name] = digest(content)
+                        files[member] = digest(content)
                 if state is None:
                     directories = set()
                     for operation in operations:
@@ -593,11 +727,16 @@ class Engine:
                             directories.add(str(path.relative_to(root)))
                             path = path.parent
                     state = {'schema': 1, 'root': str(root), 'ini': str(ini.relative_to(root)),
-                             'dest': str(dest.relative_to(root)), 'original': encoded(ini.read_bytes()),
+                             'dest': str(dest.relative_to(root)), 'original': encoded(current),
                              'files': {name: digest(content) for name, content in payload.items()},
                              'directories': sorted(directories),
                              'provenance': self.manifest['downloads']['addon']}
-                    change(ini, configure(ini.read_bytes()), stat.S_IMODE(ini.stat().st_mode))
+                    if migrating:
+                        state['original'] = previous['original']
+                        if 'owned_hudless' in previous:
+                            state['owned_hudless'] = previous['owned_hudless']
+                        state['directories'].extend(p for p in previous['directories']
+                                                    if safe_path(root, p) == dest.parent)
                 else:
                     # Preserve the original INI baseline and modified payload claims;
                     # never relabel an unchanged old DLL as a new-release DLL.
@@ -622,13 +761,23 @@ class Engine:
                             directories.add(str(path.relative_to(root)))
                             path = path.parent
                     state['directories'] = sorted(directories)
-                if self.manifest.get('activation_policy') == HUD_POLICY and 'owned_hudless' not in state:
+                if hud_owned and 'owned_hudless' not in state:
                     # Acquire only this newly required key at today's displaced value.
-                    state['owned_hudless'] = encoded(ini.read_bytes())
-                    keys = PROVIDER_KEYS + HUDLESS_KEY if previous is None else HUDLESS_KEY
-                    operations[:] = [op for op in operations if op['path'] != str(ini.relative_to(root))]
-                    change(ini, configure(ini.read_bytes(), keys), stat.S_IMODE(ini.stat().st_mode))
+                    state['owned_hudless'] = encoded(current)
+                if scan(root) != ini or file_bytes(ini) != current:
+                    raise Refusal('OptiScaler.ini changed during addon acquisition')
+                change(ini, configure(current, activation_keys(current, previous, hud_owned, name)),
+                       stat.S_IMODE(ini.stat().st_mode))
                 after_state, prune = state, []
+                if migrating:
+                    # Install new files, switch the selector, then retire only
+                    # unchanged old files. Both roots belong to one replay plan.
+                    for member, expected in previous['files'].items():
+                        path = safe_path(old_dest, member)
+                        content = file_bytes(path)
+                        if content is not None and digest(content) == expected and file_mode(path) == 0o644:
+                            change(path, None)
+                    prune = [p for p in previous['directories'] if safe_path(root, p) != dest.parent]
             plan = {'schema': 1, 'root': str(root), 'operations': operations,
                     'policy': HUD_POLICY if 'owned_hudless' in state else LEGACY_POLICY, 'action': action, 'context': state,
                     'prune': prune, 'state': after_state}

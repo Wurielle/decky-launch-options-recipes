@@ -4,144 +4,244 @@
   "downloads": {
     "addon": {
       "repository": "apex-compute/ANR",
-      "tag": "FG-V.B19",
-      "asset": "anr-fg-V.B19-addon.zip",
-      "url": "https://github.com/apex-compute/ANR/releases/download/FG-V.B19/anr-fg-V.B19-addon.zip",
-      "size": 3418118,
-      "sha256": "70107373e0f9744875fcbb7f46133432202ce7f132fdfff14259b8a85fba3f13",
-      "code_revision": "cee1e1a4846021c336acbeee4dc9d204bd21df2d",
-      "asset_id": 756985115,
-      "published_at": "2026-11-17T00:20:54Z",
+      "tag": "v0.2.1",
+      "asset": "anr-0.2.1-optiscaler-addon.zip",
+      "url": "https://github.com/apex-compute/ANR/releases/download/v0.2.1/anr-0.2.1-optiscaler-addon.zip",
+      "size": 75255241,
+      "sha256": "8d9d6e56d27bfa79dd74ebd11b536b543c933857a685e1082d47db74f21c6dd4",
+      "code_revision": "f5e2e90b57da21cf890caf3c091769dfdb2c8a75",
+      "asset_id": 976875969,
+      "published_at": "2026-12-31T08:34:29Z",
       "members": {
-        "Apex Neural Rendering FG/dlssg/adapters/pack.nrx": {
+        "Apex Neural Rendering/dlssg/adapters/pack.nrx": {
           "path": "dlssg/adapters/pack.nrx",
-          "size": 35375,
-          "sha256": "20c034b695f1d8fcce32d8e0738680fa4a039bd1aa0c41ca49939e3c894d9744"
+          "size": 293146,
+          "sha256": "daa0ff46049faa3fc0c7d1373e7dc033275e2be8e5cdaa99b5f38d084f17ca00"
         },
-        "Apex Neural Rendering FG/dlssg/kernels/pack.nrx": {
+        "Apex Neural Rendering/dlssg/anr-unified": {
+          "path": "dlssg/anr-unified",
+          "size": 2,
+          "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+        },
+        "Apex Neural Rendering/dlssg/D3D12/621/D3D12Core.dll": {
+          "path": "dlssg/D3D12/621/D3D12Core.dll",
+          "size": 4949312,
+          "sha256": "156098a8827828f378fc62d1a148b44cd062429e7dec14f109540f7b5b2048df"
+        },
+        "Apex Neural Rendering/dlssg/kernels/pack.nrx": {
           "path": "dlssg/kernels/pack.nrx",
-          "size": 287700,
-          "sha256": "52d63f8ad6e38fa9e1aebc2161650d35f063370b3ea0e8808500ce69d839cc2f"
+          "size": 2526585,
+          "sha256": "472d6336281a19037e302737e1f0a84bbeeb850dea0e3d4f0b8528e9862a5cfa"
         },
-        "Apex Neural Rendering FG/dlssg/kernels-portable/pack.nrx": {
+        "Apex Neural Rendering/dlssg/kernels-d3d12/pack.nrx": {
+          "path": "dlssg/kernels-d3d12/pack.nrx",
+          "size": 733588,
+          "sha256": "3b2ddf32dbe101b8784722975eed584a6b70d148c92de666e1bec19c31a84502"
+        },
+        "Apex Neural Rendering/dlssg/kernels-portable/pack.nrx": {
           "path": "dlssg/kernels-portable/pack.nrx",
-          "size": 426537,
-          "sha256": "3214a8ff605bf269a4d17a8ba83487ba00425f578ef2c2d4da2fbc5f71cd85ff"
+          "size": 1221210,
+          "sha256": "1910d51bcedfbe8aca53093aaf0f735026916361d2091ddd0803ae2d63853478"
         },
-        "Apex Neural Rendering FG/dlssg/nr_fg.ini": {
+        "Apex Neural Rendering/dlssg/nr_fg.ini": {
           "path": "dlssg/nr_fg.ini",
-          "size": 603,
-          "sha256": "68bc047729ecd40558a328b7a56510569ff71d6259eb932f6f18f513226f93d3"
+          "size": 1271,
+          "sha256": "0a40585c993b63d13d1701abc64f885e6c43d24e969723074fb8fc87216d490c"
         },
-        "Apex Neural Rendering FG/dlssg/nvngx_dlssg.dll": {
+        "Apex Neural Rendering/dlssg/nvngx_dlssg.dll": {
           "path": "dlssg/nvngx_dlssg.dll",
-          "size": 3684832,
-          "sha256": "194e03a2a1b30a6079e6e229bd514a35ca5ef0b3d736347b440cfd00e9860e27"
+          "size": 4945376,
+          "sha256": "88c0dfa217d8e036fbdbb9b00067fd507773072f9abf836af8ea949079384527"
         },
-        "Apex Neural Rendering FG/dlssg/path_table.json": {
+        "Apex Neural Rendering/dlssg/path_table.json": {
           "path": "dlssg/path_table.json",
-          "size": 9514,
-          "sha256": "82992baaf5d2f0af85cec8f8ced8cbfd5d5d7626b99c1a29f3799964f2fb4452"
+          "size": 19090,
+          "sha256": "e8b8f6d976e8a4132bdbcc563bac4243f6e6f97028076dfb03339b64331ac263"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-3840x2160-coopmat-nvidia-blackwell-pq10/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-3840x2160-coopmat-nvidia-blackwell-pq10/pack.nrx": {
           "path": "dlssg/programs/fg-lite-3840x2160-coopmat-nvidia-blackwell-pq10/pack.nrx",
-          "size": 45332,
-          "sha256": "83f05fdebe59467e0ed4e85b4777b0bd646232623ca03b8057ba8527a2fd9671"
+          "size": 659189,
+          "sha256": "7dad4ae9ca78604cbcd83b22201c99227cd7938d2652188a1c2a22698ac5c9bc"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-3840x2160-coopmat-nvidia-blackwell-srgb8/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-3840x2160-coopmat-nvidia-blackwell-scrgb16/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-3840x2160-coopmat-nvidia-blackwell-scrgb16/pack.nrx",
+          "size": 655502,
+          "sha256": "cd413229e760913c3b9a42f41bcf2f969e0fd12325520a95c447fa5a4871394a"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-3840x2160-coopmat-nvidia-blackwell-srgb8/pack.nrx": {
           "path": "dlssg/programs/fg-lite-3840x2160-coopmat-nvidia-blackwell-srgb8/pack.nrx",
-          "size": 42991,
-          "sha256": "4bae89c91e8f372da1432f0aa0b42b88608c2cc616db06eaf256a5acbb407ba8"
+          "size": 656766,
+          "sha256": "ae74f27d9bab04b2b04ca6c9e0926382db308b0aacc45f82b8cd245ae987a31d"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-coopmat-nvidia-blackwell-pq10/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-coopmat-nvidia-blackwell-pq10/pack.nrx": {
           "path": "dlssg/programs/fg-lite-any-coopmat-nvidia-blackwell-pq10/pack.nrx",
-          "size": 94351,
-          "sha256": "5fd83071cb83c596dd51db675521dc5ae667237a7d479660014bed8ca54e7a4c"
+          "size": 748788,
+          "sha256": "4ccf939a10fa30de7c1c33004a3e048695ecd7daad8e67c245854a8c35d8d82f"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-coopmat-nvidia-blackwell-srgb8/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-coopmat-nvidia-blackwell-scrgb16/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-coopmat-nvidia-blackwell-scrgb16/pack.nrx",
+          "size": 746407,
+          "sha256": "8c8872319893f188934d9a9087f0d51004a923859be9e5ca5cc5cf6adefe1ccc"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-coopmat-nvidia-blackwell-srgb8/pack.nrx": {
           "path": "dlssg/programs/fg-lite-any-coopmat-nvidia-blackwell-srgb8/pack.nrx",
-          "size": 92111,
-          "sha256": "a202e4aeb646ae3b2b7bbef4a2a25f4fb3830049b6f4dd2e4a1464641ae3714c"
+          "size": 745925,
+          "sha256": "855b402167f1377732fa7a517431dc6ba1deac28d0dcd349e2f9f093018ef2d4"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-coopmat-pq10/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-coopmat-pq10/pack.nrx": {
           "path": "dlssg/programs/fg-lite-any-coopmat-pq10/pack.nrx",
-          "size": 93900,
-          "sha256": "db074df27e3468471f22c8bf895e08d42cc094bc317e9f25fb85ccddfdb999a2"
+          "size": 750004,
+          "sha256": "fb1d5eefbeb84bbaebac3f64bb3b2a649ae36d94ed28fd34e313d845c5952e58"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-coopmat-srgb8/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-coopmat-scrgb16/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-coopmat-scrgb16/pack.nrx",
+          "size": 747250,
+          "sha256": "512613d42b2fa27e6bd9339e952f12640d4f7a4d8a7aadd92e8a4cc4ef71d41b"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-coopmat-srgb8/pack.nrx": {
           "path": "dlssg/programs/fg-lite-any-coopmat-srgb8/pack.nrx",
-          "size": 91677,
-          "sha256": "cb2a0980c6eeb4428b00942a3f37a6f691be3bd5f353f97e144c27094f005def"
+          "size": 747418,
+          "sha256": "c48873c42ba2c60b74809f80843b9814f22ae8743708756b9ee86eb9416604e4"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-dp4a-pq10/pack.nrx": {
-          "path": "dlssg/programs/fg-lite-any-dp4a-pq10/pack.nrx",
-          "size": 81428,
-          "sha256": "64d3d6376456811b6bdd9774bfd7863af8b43ff4336b13a50c6fc03de916dc7e"
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-cuda-pq10/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-cuda-pq10/pack.nrx",
+          "size": 660484,
+          "sha256": "1a64e47c39c111586e5f317e1d2cadb4fc76fbc38a3bfecff5962c2c4f06aedd"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-dp4a-srgb8/pack.nrx": {
-          "path": "dlssg/programs/fg-lite-any-dp4a-srgb8/pack.nrx",
-          "size": 79020,
-          "sha256": "2b9a3cd500246c40cf1a4604ab0f6c19d666c09ed59ebbec29ea9d8f3838aea7"
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-cuda-scrgb16/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-cuda-scrgb16/pack.nrx",
+          "size": 660486,
+          "sha256": "69115f54c76fb62d64220afdadb68f5eed909d6bf34636cc85ebb22cada66331"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-packed-pq10/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-cuda-srgb8/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-cuda-srgb8/pack.nrx",
+          "size": 660649,
+          "sha256": "47f8bf42ba1d629b7adfea28ee7d3c93307ad397d419e58876f1bc600d16ff7e"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-d3d12-linalg-pq10/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-d3d12-linalg-pq10/pack.nrx",
+          "size": 701863,
+          "sha256": "6a3ff82395d4ad4021a13e6951295572c7907a9a3b0f67bba2d3af168ba7bf86"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-d3d12-linalg-scrgb16/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-d3d12-linalg-scrgb16/pack.nrx",
+          "size": 698586,
+          "sha256": "1df4989384074b478bd91bb0ec41733dfcd1e165511ff657cbd7dbdd72a9e44b"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-d3d12-linalg-srgb8/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-d3d12-linalg-srgb8/pack.nrx",
+          "size": 699382,
+          "sha256": "f00642b638feabec5f99d5f42eb9d9f398b09f76418ae44485d7cdd1d774fa66"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-packed-pq10/pack.nrx": {
           "path": "dlssg/programs/fg-lite-any-packed-pq10/pack.nrx",
-          "size": 64591,
-          "sha256": "ee3fcc13a2862ed55fe2993c1d9e06cd4d13495f7a5ecf9d66b6ff071ed886db"
+          "size": 693529,
+          "sha256": "3e82fde55c01c18010e11c3dab53c9e5c39fad38f87de8bdab77675ef60ba1a1"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-packed-srgb8/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-packed-scrgb16/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-packed-scrgb16/pack.nrx",
+          "size": 690611,
+          "sha256": "5f1bed543b94648c643709b62930797fb69a740554ea108dfeda2db0b59dd5ed"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-packed-srgb8/pack.nrx": {
           "path": "dlssg/programs/fg-lite-any-packed-srgb8/pack.nrx",
-          "size": 62374,
-          "sha256": "8f80cadf7c46adab11d3523d31b5db69f78b32d0f42ab2ce701c6ec73580855f"
+          "size": 691231,
+          "sha256": "70af7a94f5f3f6b536232f8e8566cce3603a419e42e1d47493ff33de8ff614e3"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-portable-linalg-pq10/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-amd-rdna4-pq10/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-portable-amd-rdna4-pq10/pack.nrx",
+          "size": 702146,
+          "sha256": "52f3ed21cbb93481a9ed416c53c79fa0c1bb82847e7e4191ffbdd87a2a38e93f"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-amd-rdna4-scrgb16/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-portable-amd-rdna4-scrgb16/pack.nrx",
+          "size": 698577,
+          "sha256": "1cd185d86b859ecc46777a82279e5ffe143f231185a2d4c088ed21d2e03383b7"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-amd-rdna4-srgb8/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-portable-amd-rdna4-srgb8/pack.nrx",
+          "size": 699952,
+          "sha256": "19284ef4b77ae99035f15ab6c816b804a8f1dc8cda69251a8e299c233f9d46d5"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-linalg-pq10/pack.nrx": {
           "path": "dlssg/programs/fg-lite-any-portable-linalg-pq10/pack.nrx",
-          "size": 85260,
-          "sha256": "f3a4af5bc2e84805e3112705cc57096181e8eaf8bd394b7a1e397c4ead5ae7fd"
+          "size": 699188,
+          "sha256": "02a673e827240dc9585be50b3451e82b934b045a1fa299f2c33668d43c7e690a"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-portable-linalg-srgb8/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-linalg-scrgb16/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-portable-linalg-scrgb16/pack.nrx",
+          "size": 696168,
+          "sha256": "0140a3ef7adee3a6a9cb0d879edce370eec6551372afb07163763c0593335ef5"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-linalg-srgb8/pack.nrx": {
           "path": "dlssg/programs/fg-lite-any-portable-linalg-srgb8/pack.nrx",
-          "size": 82908,
-          "sha256": "8f4bfb45f64b3ea4e262620aef60782f6204da6930d05b5b0c36e4c5c97db1ad"
+          "size": 696551,
+          "sha256": "d5d2b756cf3ed85effa0d6c3286456b5dac296c65489c2a0242fb34bb100163e"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-portable-pq10/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-pq10/pack.nrx": {
           "path": "dlssg/programs/fg-lite-any-portable-pq10/pack.nrx",
-          "size": 66743,
-          "sha256": "aed2004ca34c33ee28c5f91e83569dd5aa246284d363f08cb7ba12700cc36891"
+          "size": 700684,
+          "sha256": "256952b905be6109f24dee0b2a4c8e27e9d25ed453ac704d87b51ad17006ed38"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-portable-srgb8/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-scrgb16/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-portable-scrgb16/pack.nrx",
+          "size": 697918,
+          "sha256": "a08df8e531511a4b0b787578475ddd6dffab50ae62cac67276308ca718064d12"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-srgb8/pack.nrx": {
           "path": "dlssg/programs/fg-lite-any-portable-srgb8/pack.nrx",
-          "size": 64512,
-          "sha256": "4957dac1fa83cadb96743e05646a8e1e08cfc08b3e2ad27d1640a588f9e5d43d"
+          "size": 698418,
+          "sha256": "59a5fdb902452c52b5cf53784411730fa8e949a223edebea903d960b600a12ab"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-portable-xmx-pq10/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-xmx-pq10/pack.nrx": {
           "path": "dlssg/programs/fg-lite-any-portable-xmx-pq10/pack.nrx",
-          "size": 90682,
-          "sha256": "f5f3a3afc8a6a0a4acfe2943511444eaeca1b1ae68b96d85e7a8d38ed9f30cea"
+          "size": 714522,
+          "sha256": "b08fd17ff7cd5d8cfc8c992b47a827ba1433d234a871b5b79907785661a75aeb"
         },
-        "Apex Neural Rendering FG/dlssg/programs/fg-lite-any-portable-xmx-srgb8/pack.nrx": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-xmx-scrgb16/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-portable-xmx-scrgb16/pack.nrx",
+          "size": 711642,
+          "sha256": "de35628343b4b779a65d0fd2b36c98552395efd5003332f4453353141baa986a"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-xmx-srgb8/pack.nrx": {
           "path": "dlssg/programs/fg-lite-any-portable-xmx-srgb8/pack.nrx",
-          "size": 88268,
-          "sha256": "f744f66f6785c633657a2c66e8c09d9fde739f4199e401469543549b2e9e520b"
+          "size": 712228,
+          "sha256": "2a750a78247749bf4f808af5f9375f8fba64141acc76950335509f4b042015a2"
         },
-        "Apex Neural Rendering FG/dlssg/size_table.json": {
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-xmx8-pq10/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-portable-xmx8-pq10/pack.nrx",
+          "size": 714560,
+          "sha256": "b49a260b89ccd74a494f22bb1afb0ebe349b65f2fed5696dd2a7bd54227f1271"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-xmx8-scrgb16/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-portable-xmx8-scrgb16/pack.nrx",
+          "size": 711623,
+          "sha256": "7a11d623af984d8064c3ecfbe76e7c9da6bee942d2ac319788f6ff1085402909"
+        },
+        "Apex Neural Rendering/dlssg/programs/fg-lite-any-portable-xmx8-srgb8/pack.nrx": {
+          "path": "dlssg/programs/fg-lite-any-portable-xmx8-srgb8/pack.nrx",
+          "size": 712223,
+          "sha256": "f9ad0c1dfc705cae1ffe1a9ee50e4aed36ad9aaa013264e1ca0cf0246a20f423"
+        },
+        "Apex Neural Rendering/dlssg/record/pack.nrx": {
+          "path": "dlssg/record/pack.nrx",
+          "size": 43242,
+          "sha256": "f4f09a954d0934fb2b64e313219c551c6f6c04d81b4c5ef06307972188f6c332"
+        },
+        "Apex Neural Rendering/dlssg/size_table.json": {
           "path": "dlssg/size_table.json",
           "size": 958,
           "sha256": "7c602f6709e14bbf972250d47b8b3dc55ce4dafd803723561120097e644e5478"
         },
-        "README.txt": {
-          "path": "README.txt",
-          "size": 992,
-          "sha256": "6efc6063cfb7a7736a8ae6191340d147403b26fa28f9bf6fd171cb531a94b514"
-        },
-        "nr_fg_package.json": {
-          "path": "nr_fg_package.json",
-          "size": 1139,
-          "sha256": "7f0270668ab599b985c823367589084d5fcd938333295abd39ce6cc62b484f58"
+        "Apex Neural Rendering/dlssg/vulkan_requirements.ini": {
+          "path": "dlssg/vulkan_requirements.ini",
+          "size": 1286,
+          "sha256": "26f4c6318b3b2ffff77e9ced81575075385f29f54ea0653e8680a3ce36ae913f"
         }
       }
     }
   },
   "runtime": {
-    "loader.py": "376ebad1f7be3fe4f65abbea48dd56dbbaf4920455e47babec70afc72ffa1e82"
+    "loader.py": "0fc448cb097b083815a15a8010ee35154da6b767feaa23bc5a3b1c96a39f4e27"
   }
 }
