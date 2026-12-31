@@ -18,6 +18,58 @@ def directory_link(target, link):
 
 
 class Activation(fixtures.Fixture):
+    def test_unreadable_descendant_warns_but_root_and_other_io_errors_remain_fatal(self):
+        mod = fixtures.runtime()
+        engine = self.synthetic_engine()
+        engine.run('install', self.game)
+        private = self.game / 'unrelated'
+        private.mkdir()
+        scandir = os.scandir
+
+        def guarded(path):
+            if path == blocked:
+                raise error
+            return scandir(path)
+
+        with patch.object(os, 'scandir', guarded):
+            for blocked, error in ((self.game, PermissionError), (private, OSError)):
+                with self.assertRaises(error):
+                    engine.run('uninstall', self.game)
+                self.assert_active()
+            blocked, error = private, PermissionError
+            second = self.game / 'other'
+            second.mkdir()
+            duplicate = second / 'OptiScaler.ini'
+            duplicate.write_bytes(self.original)
+            with self.assertRaisesRegex(mod.Refusal, 'exactly one'):
+                engine.run('uninstall', self.game)
+            duplicate.unlink()
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                engine.run('uninstall', self.game)
+            self.assertIn('skipping unreadable directory', output.getvalue())
+        self.assertEqual(self.ini.read_bytes(), self.original)
+
+    def test_missing_output_repair_retains_rollback_including_legacy_pending_plan(self):
+        mod = fixtures.runtime()
+        original = self.original.replace(b'[Other]', b'FGOutput = XeFG\r\n[Other]')
+        engine = self.synthetic_engine()
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                self.ini.write_bytes(original)
+                engine.run('install', self.game)
+                self.ini.write_bytes(self.ini.read_bytes().replace(b'FGOutput=auto\r\n', b''))
+                if legacy:
+                    with patch.object(engine, 'replay', side_effect=RuntimeError), self.assertRaises(RuntimeError):
+                        engine.run('install', self.game)
+                    pending = next(engine.cache.glob('*.pending.json'))
+                    plan = json.loads(pending.read_bytes())
+                    plan['state']['activation'] = plan['context']['activation'] = mod.encoded(self.original)
+                    pending.write_text(json.dumps(plan))
+                engine.run('install', self.game)
+                self.assert_active()
+                engine.run('uninstall', self.game)
+                self.assertEqual(self.ini.read_bytes(), original)
+
     def log_residue(self):
         log = self.game / 'OptiScaler/custom/Apex Neural Rendering/dlssg/nr_fg-20261231-175030.log'
         log.parent.mkdir(parents=True)
@@ -433,6 +485,46 @@ class Activation(fixtures.Fixture):
         engine.payload = lambda: self.fail('unexpected download')
         engine.run('uninstall', self.game)
         self.assertFalse((self.game / 'custom').exists())
+        self.assertEqual(self.ini.read_bytes(), self.original)
+
+    def test_b19_mixed_case_migration_replays_snapshot_after_another_source_edit(self):
+        test_updates.b19_engine(self).run('install', self.game)
+        custom = self.game / 'custom'
+        old = custom / 'Apex Neural Rendering FG/dlssg/nr_fg.ini'
+        old.write_bytes(b'preferences at migration')
+        new = custom / 'Apex Neural Rendering/DLSSG/nr_fg.ini'
+        new.parent.mkdir(parents=True)
+        log = new.parent / 'nr_fg-20261231-175030.log'
+        log.write_bytes(b'keep')
+        engine = self.engine()
+
+        def interrupt_after_switch(index):
+            if b'FGNvngxReplacement=Apex Neural Rendering\r\n' in self.ini.read_bytes():
+                raise RuntimeError('interrupted')
+
+        with patch.object(engine, 'applied', interrupt_after_switch), self.assertRaises(RuntimeError):
+            engine.run('install', self.game)
+        self.assertEqual(new.read_bytes(), old.read_bytes())
+        old.write_bytes(b'later edit')
+        pending = next(engine.cache.glob('*.pending.json'))
+        plan = json.loads(pending.read_bytes())
+        op = next(item for item in plan['operations'] if item['path'] == str(new.relative_to(self.game)))
+        self.assertEqual(op['preference_sha256'], fixtures.runtime().digest(new.read_bytes()))
+        snapshot = op['after']
+        op['after'] = fixtures.runtime().encoded(b'wrong snapshot')
+        pending.write_text(json.dumps(plan))
+        with self.assertRaisesRegex(fixtures.runtime().Refusal, 'snapshot checksum'):
+            engine.run('uninstall', self.game)
+        op['after'] = snapshot
+        pending.write_text(json.dumps(plan))
+        new.write_bytes(b'later destination edit')
+        with self.assertRaisesRegex(fixtures.runtime().Refusal, 'foreign edit'):
+            engine.run('uninstall', self.game)
+        new.write_bytes(b'preferences at migration')
+        engine.run('uninstall', self.game)
+        self.assertEqual(old.read_bytes(), b'later edit')
+        self.assertEqual(new.read_bytes(), b'preferences at migration')
+        self.assertEqual(log.read_bytes(), b'keep')
         self.assertEqual(self.ini.read_bytes(), self.original)
 
     def test_b19_upgrade_collision_preserves_both_providers(self):

@@ -1339,15 +1339,15 @@ class InstallationTests(unittest.TestCase):
         original = b"\xef\xbb\xbf[Libraries]\r\nOptiDllPath=support ; literal # name\r\nXeSSPath=custom ; literal # name/libxess.dll\r\n[Plugins]\r\nPath=plugins ; literal # name\r\nLoadAsiPlugins=false ; keep annotation\r\n"
         ini.write_bytes(original)
         expected = {
-            ("Libraries", "XeSSPath"): self.game / "custom ; literal # name/libxess.dll",
-            ("Plugins", "Path"): self.game / "plugins ; literal # name",
+            ("Libraries", "XeSSPath"): self.target / "custom ; literal # name/libxess.dll",
+            ("Plugins", "Path"): self.target / "plugins ; literal # name",
         }
         for iteration in range(3):
             with chdir(self.game):
                 plan = self.installer.build_plan(self.game, self.target, core, plugins={"fixture.asi": plugin})
             self.assertIn((self.target.relative_to(self.game) / "support ; literal # name/fakenvapi.dll").as_posix(), plan["files"])
-            self.assertIn("custom ; literal # name/libxess.dll", plan["files"])
-            self.assertIn("plugins ; literal # name/fixture.asi", plan["files"])
+            self.assertIn(expected[("Libraries", "XeSSPath")].relative_to(self.game).as_posix(), plan["files"])
+            self.assertIn((expected[("Plugins", "Path")] / "fixture.asi").relative_to(self.game).as_posix(), plan["files"])
             self.installer.apply_install(self.game, self.target, plan["files"], self.state, configuration=plan["settings"], relative_to_root=True)
             data = ini.read_bytes()
             for (_, key), destination in expected.items():
@@ -1424,7 +1424,7 @@ class InstallationTests(unittest.TestCase):
         if genuine:
             self.assertTrue(self.installer.identifies_optiscaler(Path(genuine)))
 
-    def test_per_library_override_uses_launch_cwd_and_restores_configuration(self):
+    def test_per_library_override_uses_proxy_folder_and_restores_configuration(self):
         from contextlib import chdir
         core = self.directory / "nightly fixture"
         (core / "OptiScaler").mkdir(parents=True)
@@ -1437,28 +1437,25 @@ class InstallationTests(unittest.TestCase):
         ini = self.target / "OptiScaler.ini"
         original = b"[Libraries]\nOptiDllPath=custom-support\nXeSSPath=custom/libxess.dll\nNvapiPath=other-libs\n[Plugins]\nPath=my_plugins\n"
         ini.write_bytes(original)
-        existing = self.game / "custom/libxess.dll"
+        existing = self.target / "custom/libxess.dll"
         existing.parent.mkdir()
         existing.write_bytes(b"original user XeSS")
         for libraries, expected in (({}, b"bundled XeSS"), ({"libxess.dll": extra}, b"optional XeSS")):
             with self.subTest(extra=bool(libraries)):
                 with chdir(self.game):
                     plan = self.installer.build_plan(self.game, self.target, core, extra_libraries=libraries)
-                self.assertIn("custom/libxess.dll", plan["files"], "Relative override was placed beside renderer instead of process CWD")
-                self.assertIn("other-libs/fakenvapi.dll", plan["files"])
+                self.assertIn(existing.relative_to(self.game).as_posix(), plan["files"])
+                self.assertIn((self.target.relative_to(self.game) / "other-libs/fakenvapi.dll").as_posix(), plan["files"])
                 self.assertEqual(plan["settings"], {})
                 self.assertNotIn(("Libraries", "OptiDllPath"), plan["settings"])
                 self.assertNotIn(("Plugins", "Path"), plan["settings"])
                 self.installer.apply_install(self.game, self.target, plan["files"], self.state, configuration=plan["settings"], relative_to_root=True)
                 self.assertEqual(existing.read_bytes(), expected)
                 self.assertEqual(ini.read_bytes(), original)
-                # No path normalization is persisted; unsafe later CWD is refused.
+                self.assertFalse((self.game / "custom").exists())
                 with chdir(self.directory):
-                    with self.assertRaises(ValueError):
-                        self.installer.build_plan(self.game, self.target, core, extra_libraries=libraries)
-                with chdir(self.game):
                     repeated = self.installer.build_plan(self.game, self.target, core, extra_libraries=libraries)
-                self.assertIn("custom/libxess.dll", repeated["files"])
+                self.assertEqual(repeated["files"], plan["files"])
                 self.installer.apply_install(self.game, self.target, repeated["files"], self.state, configuration=repeated["settings"], relative_to_root=True)
                 ini.write_bytes(ini.read_bytes() + b"UserAdded=keep\n")
                 self.installer.uninstall(self.game, self.state)
@@ -1466,40 +1463,33 @@ class InstallationTests(unittest.TestCase):
                 self.assertEqual(ini.read_bytes(), original + b"UserAdded=keep\n")
                 ini.write_bytes(original)
 
-    def test_relative_per_library_override_refuses_unverified_launch_cwd(self):
-        core = self.directory / "core"
-        (core / "OptiScaler").mkdir(parents=True)
-        (core / "OptiScaler.dll").write_bytes(b"synthetic core")
-        (core / "OptiScaler.ini").write_bytes(b"[Libraries]\nXeSSPath=custom/libxess.dll\n")
-        (core / "libxess.dll").write_bytes(b"synthetic XeSS")
-        (self.game / "Case").mkdir()
-        (self.game / "case").mkdir()
-        (self.game / "link").symlink_to(self.target, target_is_directory=True)
-        for cwd in (self.directory, self.game / "missing", self.game / "Case", self.game / "link"):
-            with self.subTest(cwd=cwd), patch.object(Path, "cwd", return_value=cwd):
-                with self.assertRaises(ValueError, msg="Unverified CWD must not silently use the renderer directory"):
-                    self.installer.build_plan(self.game, self.target, core)
-        self.assertEqual(list(self.target.iterdir()), [])
-
-    def test_relative_plugin_path_refuses_unverified_launch_cwd(self):
+    def test_relative_library_and_plugin_paths_reject_unsafe_proxy_descendants(self):
         from contextlib import chdir
         core = self.directory / "core"
         (core / "OptiScaler").mkdir(parents=True)
         (core / "OptiScaler.dll").write_bytes(b"synthetic core")
-        (core / "OptiScaler.ini").write_bytes(b"[Plugins]\nPath=my_plugins\n")
+        (core / "OptiScaler/libxess.dll").write_bytes(b"synthetic XeSS")
         plugin = self.directory / "fixture.asi"
         plugin.write_bytes(b"synthetic ASI")
-        (self.game / "Case").mkdir()
-        (self.game / "case").mkdir()
-        (self.game / "link").symlink_to(self.target, target_is_directory=True)
-        with chdir(self.directory):
-            with self.assertRaises(ValueError, msg="Outside-game CWD must not silently use the game root"):
-                self.installer.build_plan(self.game, self.target, core, plugins={"fixture.asi": plugin})
-        for cwd in (self.game / "missing", self.game / "Case", self.game / "link"):
-            with self.subTest(cwd=cwd), patch.object(Path, "cwd", return_value=cwd):
-                with self.assertRaises(ValueError):
-                    self.installer.build_plan(self.game, self.target, core, plugins={"fixture.asi": plugin})
-        self.assertEqual(list(self.target.iterdir()), [])
+        outside = self.directory / "outside"
+        outside.mkdir()
+        link = self.target / "redirect"
+        bad = ["../../../outside", "redirect"]
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(outside), str(link))
+        else:
+            link.symlink_to(outside, target_is_directory=True)
+            (self.target / "Case").mkdir()
+            (self.target / "case").mkdir()
+            bad.append("Case")
+        for value in bad:
+            for section, key in (("Libraries", "XeSSPath"), ("Plugins", "Path")):
+                with self.subTest(section=section, value=value), chdir(self.game):
+                    (core / "OptiScaler.ini").write_text(f"[{section}]\n{key}={value}\n")
+                    with self.assertRaises(ValueError):
+                        self.installer.build_plan(self.game, self.target, core, plugins={"fixture.asi": plugin})
+        self.assertEqual(list(outside.iterdir()), [])
         # The default path is library-relative, independent of launch CWD.
         (core / "OptiScaler.ini").write_bytes(b"[Plugins]\nPath=auto\n")
         with chdir(self.directory):
@@ -1523,9 +1513,8 @@ class InstallationTests(unittest.TestCase):
         foreign.write_bytes(b"original user plugin")
         plugin = self.directory / "OptiPatcher.asi"
         plugin.write_bytes(b"synthetic ASI")
-        # Custom PluginPath is passed directly to filesystem operations, so
-        # relative values use process CWD, not the game or library directory.
-        with chdir(self.target):
+        # The explicit path follows the proxy even when launched elsewhere.
+        with chdir(self.game):
             plan = self.installer.build_plan(self.game, self.target, core, plugins={"OptiPatcher.asi": plugin}, proxy="dxgi")
         prefix = self.target.relative_to(self.game).as_posix()
         self.assertIn(prefix + "/dxgi.dll", plan["files"])
@@ -1536,11 +1525,8 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(plan["settings"][("Plugins", "LoadAsiPlugins")], "true")
         self.assertNotIn(prefix + "/OptiScaler/libxess.dll", plan["files"])
         self.installer.apply_install(self.game, self.target, plan["files"], self.state, configuration=plan["settings"], relative_to_root=True)
-        with chdir(self.directory):
-            with self.assertRaises(ValueError):
-                self.installer.build_plan(self.game, self.target, core, plugins={"OptiPatcher.asi": plugin})
         self.assertEqual(ini.read_bytes(), original.replace(b"LoadAsiPlugins=false", b"LoadAsiPlugins=true"))
-        with chdir(self.target):
+        with chdir(self.directory):
             repeated = self.installer.build_plan(self.game, self.target, core, plugins={"OptiPatcher.asi": plugin})
         self.assertEqual(repeated["files"], plan["files"])
         self.installer.apply_install(self.game, self.target, repeated["files"], self.state, configuration=repeated["settings"], relative_to_root=True)

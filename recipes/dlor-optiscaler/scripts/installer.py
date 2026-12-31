@@ -728,18 +728,15 @@ def build_plan(game, target, core, *, plugins=None, proxy="dxgi", extra_librarie
     library = configured_path(game, target, "OptiScaler" if configured.casefold() == "auto" else configured)
     files = {}
     settings = {}
-    def library_override(value, key):
-        # LoadProxyLibrary tests per-library overrides against process CWD,
-        # unlike the separate OptiDllPath contract.
-        normalized = value.replace("\\", "/")
-        base = target
-        if not normalized.startswith("/") and not re.match(r"^[A-Za-z]:", normalized):
-            cwd = Path.cwd()
-            relative = cwd.relative_to(game).as_posix()
-            base = game if relative == "." else safe_target(game, relative)
-            if not base.is_dir():
-                raise InstallerError("Relative library override requires an existing in-game launch directory")
-        destination = configured_path(game, base, value)
+    def library_destination(name, default):
+        # Config.cpp resolves explicit library and plugin paths beside the proxy.
+        key = LIBRARY_KEYS.get(name.casefold())
+        override = path_value("Libraries", key) if key else "auto"
+        if override.casefold() == "auto":
+            return default
+        destination = configured_path(game, target, override)
+        if destination.suffix.casefold() != ".dll" and not destination.is_file():
+            destination /= name
         return destination
 
     def add(destination, source):
@@ -760,36 +757,16 @@ def build_plan(game, target, core, *, plugins=None, proxy="dxgi", extra_librarie
             destination = library.joinpath(*relative.parts[1:])
         else:
             destination = target / relative
-        key = LIBRARY_KEYS.get(source.name.casefold())
-        override = path_value("Libraries", key) if key else "auto"
-        if override.casefold() != "auto":
-            destination = library_override(override, key)
-            if destination.suffix.casefold() != ".dll" and not destination.is_file():
-                destination /= source.name
-        add(destination, source)
+        add(library_destination(source.name, destination), source)
     for name, source in (extra_libraries or {}).items():
-        destination = library / name
-        key = LIBRARY_KEYS.get(name.casefold())
-        override = path_value("Libraries", key) if key else "auto"
-        if override.casefold() != "auto":
-            destination = library_override(override, key)
-            if destination.suffix.casefold() != ".dll" and not destination.is_file():
-                destination /= name
+        destination = library_destination(name, library / name)
         relative = safe_target(game, destination.relative_to(game).as_posix()).relative_to(game).as_posix()
         files[relative] = source
     if plugins:
         value = path_value("Plugins", "Path")
         plugin_directory = library / "plugins"
         if value.casefold() != "auto":
-            # Custom PluginPath is consumed directly relative to process CWD.
-            normalized = value.replace("\\", "/")
-            base = target
-            if not normalized.startswith("/") and not re.match(r"^[A-Za-z]:", normalized):
-                relative = Path.cwd().relative_to(game).as_posix()
-                base = game if relative == "." else safe_target(game, relative)
-                if not base.is_dir():
-                    raise InstallerError("Relative plugin path requires an existing in-game launch directory")
-            plugin_directory = configured_path(game, base, value)
+            plugin_directory = configured_path(game, target, value)
         for name, source in plugins.items():
             if Path(name).name != name or not name.casefold().endswith(".asi"):
                 raise InstallerError("Unsupported plugin filename")

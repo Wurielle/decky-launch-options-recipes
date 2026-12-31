@@ -181,7 +181,7 @@ def restore_owned_config(current, state, *, saved=False):
     return restore_config(current, decoded(state['original']), selectors(provider(state['provenance'])), saved=saved)
 
 
-def activation_baseline(current, previous):
+def activation_baseline(current, previous, *, repair_output=True):
     """Keep earlier rollback values across repairs, but remember displaced menu edits."""
     if previous is None:
         return current
@@ -189,7 +189,22 @@ def activation_baseline(current, previous):
     # Retain their rollback lines when repairing those defaults.
     keys = activation_keys(current, previous, 'owned_hudless' in previous or 'activation' in previous,
                            provider(previous['provenance']))
+    if repair_output and 'activation' in previous:
+        _, found = setting_lines(current)
+        if found.get((b'framegen', b'fgoutput'), (0, b''))[1].lower() in (b'', b'auto'):
+            keys += ((b'FGOutput', previous['output'].encode()),)
     return restore_owned_config(configure(current, keys), previous, saved=True)
+
+
+def validate_baseline(plan, before, previous):
+    baseline = activation_baseline(before, previous)
+    recorded = decoded(plan['context']['activation'])
+    if recorded != baseline:
+        # A pending repair written before FGOutput was covered can contain
+        # the exact old calculation. Carry the corrected rollback into state.
+        if recorded != activation_baseline(before, previous, repair_output=False):
+            raise Refusal('pending activation baseline mismatch')
+        plan['state']['activation'] = plan['context']['activation'] = encoded(baseline)
 
 
 def activation_policy(state):
@@ -311,7 +326,15 @@ def scan(root):
     anchors = []
     pending = [root]
     while pending:
-        with os.scandir(pending.pop()) as entries:
+        directory = pending.pop()
+        try:
+            entries = os.scandir(directory)
+        except PermissionError:
+            if directory == root:
+                raise
+            print('ANR FG: skipping unreadable directory:', repr(str(directory.relative_to(root))))
+            continue
+        with entries:
             for entry in entries:
                 path = Path(entry.path)
                 anchor = entry.name.casefold() == 'optiscaler.ini'
@@ -624,8 +647,7 @@ class Engine:
             if path == ini:
                 if action == 'install' and plan['policy'] == FRAMEGEN_POLICY:
                     expected = configure(before, framegen_keys(plan['context']['output']))
-                    if decoded(plan['context']['activation']) != activation_baseline(before, previous):
-                        raise Refusal('pending activation baseline mismatch')
+                    validate_baseline(plan, before, previous)
                 elif action == 'install':
                     acquiring_hud = hud_owned and (previous is None or 'owned_hudless' not in previous)
                     if acquiring_hud and decoded(plan['context']['owned_hudless']) != before:
@@ -641,13 +663,20 @@ class Engine:
             elif migrating and path in prior_files:
                 if before is None or digest(before) != prior_files[path] or after is not None:
                     raise Refusal('pending migration removed a foreign file')
-            elif migrating and path == dest / 'dlssg/nr_fg.ini' and after is not None and digest(after) != allowed.get(path):
+            elif (migrating and path == safe_path(dest, 'dlssg/nr_fg.ini') and after is not None
+                  and (digest(after) != allowed.get(path) or 'preference_sha256' in operation)):
                 # The only non-release bytes we may copy are the user's old FG
                 # preferences, into an empty slot. Never delete their original.
                 source = safe_path(old_dest, 'dlssg/nr_fg.ini')
                 if (before is not None or source not in prior_files or path not in allowed
-                        or source in {safe_path(root, op['path']) for op in plan['operations']}
-                        or after != file_bytes(source)):
+                        or source in {safe_path(root, op['path']) for op in plan['operations']}):
+                    raise Refusal('pending FG preference migration mismatch')
+                # The retained B19 source can change independently. Older plans
+                # have no digest, so require either the applied copy or the source.
+                if 'preference_sha256' in operation:
+                    if operation['preference_sha256'] != digest(after):
+                        raise Refusal('pending FG preference snapshot checksum mismatch')
+                elif current != after and after != file_bytes(source):
                     raise Refusal('pending FG preference migration mismatch')
             elif path not in allowed or (action == 'install' and (
                     after is None or digest(after) != allowed[path] or
@@ -667,9 +696,9 @@ class Engine:
             operations.append((operation, path, current, after))
         if action == 'install' and plan['policy'] == FRAMEGEN_POLICY and ini not in seen:
             current = file_bytes(ini)
-            if (current != configure(current, framegen_keys(plan['context']['output']))
-                    or decoded(plan['context']['activation']) != activation_baseline(current, previous)):
+            if current != configure(current, framegen_keys(plan['context']['output'])):
                 raise Refusal('pending activation baseline mismatch')
+            validate_baseline(plan, current, previous)
         if previous is not None and any(path not in seen and prior_files.get(path) != expected
                                         for path, expected in allowed.items()):
             raise Refusal('pending update dropped file ownership')
@@ -758,12 +787,14 @@ class Engine:
                 check_provider_slot(dest, name, state['files'])
             operations = []
             previous = copy.deepcopy(state)
-            def change(path, after, mode=0o644):
+            def change(path, after, mode=0o644, *, preference_sha256=None):
                 before = file_bytes(path)
                 if before != after:
                     operations.append({'path': str(path.relative_to(root)), 'before': encoded(before),
                                        'before_mode': file_mode(path) if before is not None else None,
                                        'after': encoded(after), 'mode': mode})
+                    if preference_sha256 is not None:
+                        operations[-1]['preference_sha256'] = preference_sha256
             if action == 'uninstall':
                 assert state is not None
                 current = ini.read_bytes()
@@ -795,13 +826,15 @@ class Engine:
                     before = file_bytes(path)
                     if (not state or member not in state['files']) and before is not None:
                         raise Refusal('foreign file collides with addon update')
+                    preference_sha256 = None
                     if migrating and member == 'dlssg/nr_fg.ini' and member in previous['files']:
                         preferences = file_bytes(safe_path(old_dest, member))
                         if preferences is not None and digest(preferences) != previous['files'][member]:
                             content = preferences
+                            preference_sha256 = digest(preferences)
                     if before is None or (state and digest(before) == state['files'].get(member)
                                           and file_mode(path) == 0o644):
-                        change(path, content)
+                        change(path, content, preference_sha256=preference_sha256)
                         files[member] = digest(content)
                 if state is None:
                     directories = set()

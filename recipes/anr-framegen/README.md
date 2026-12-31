@@ -79,6 +79,8 @@ treated as the existing OptiScaler proxy/config directory **P**. No game EXE or
 running process is needed. Multiple anchors, ambiguous path components, duplicate relevant INI
 sections or keys, unsupported encoding and unsafe destinations are refused.
 Discovery skips unrelated links such as ReShade assets without traversing them.
+It warns and skips a descendant directory it lacks permission to open. The root
+must remain accessible and the single visible INI must match any recorded anchor.
 A linked INI, library directory, custom provider destination or owned file is
 refused. These checks also cover Windows junctions.
 
@@ -129,12 +131,14 @@ FGOutput=auto
 V.B19 used the provider name `Apex Neural Rendering FG`. Install migrates an
 owned provider to the new directory, switches the owned selector, then removes
 unchanged old files. Edited `nr_fg.ini` is copied into the new provider while
-the original remains in place. Other modified files stay at their old paths.
+the original remains in place. Recovery checks the saved copy's digest and
+destination even if the original has since changed. Other modified files stay at their old paths.
 Uninstall can remove an old installation directly without downloading either ZIP.
 
 V.B19 and v0.2.1 require `DisableHudless=false`. Install reapplies these four
 settings over stale menu selections. It keeps displaced edits for Uninstall
-and retains the earlier rollback values across formatting changes and repairs.
+and retains the earlier rollback values across formatting changes and repairs,
+including when a rewritten INI omits `FGOutput`.
 
 Native custom-provider discovery scans `M/custom/<name>/dlssg/nvngx_dlssg.dll`.
 No registration file, ASI loader, `Plugins.Path`, or generic DLSS DLL override is
