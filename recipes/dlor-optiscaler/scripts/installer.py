@@ -165,7 +165,8 @@ def validate_ini_transaction(directory, transaction):
         backup = safe_target(directory, "backups/" + change["previous"])
         if digest(backup) != change["previous"]:
             raise InstallerError("Rollback backup failed verification")
-        data = restore_settings(backup.read_bytes(), policy["retired"])
+        data = restore_settings(backup.read_bytes(), policy["retired"],
+                                saved_selectors=policy.get("saved_selectors", False))
         data = edit_ini(data, {key: value for key, value in configuration.items() if key not in explicit})
         data = render_overrides(data, {key: configuration[key] for key in explicit})
         if hashlib.sha256(data).hexdigest() != change["next"]:
@@ -274,11 +275,11 @@ def edit_ini(data, settings, *, restoring=False):
     return (b"\xef\xbb\xbf" if bom else b"") + "".join(lines).encode("utf-8")
 
 
-def restore_settings(data, settings):
+def restore_settings(data, settings, *, saved_selectors=True):
     environment = {name: entry for name, entry in settings.items() if entry.get("environment")}
     if environment:
         from update_optiscaler_config import restore_overrides
-        data = restore_overrides(data, environment)
+        data = restore_overrides(data, environment, saved_selectors=saved_selectors)
     changes = {}
     for name, entry in settings.items():
         if entry.get("environment"):
@@ -329,7 +330,9 @@ def apply_install(game, target, files, state_home, *, proxy="dxgi", configuratio
             if ini.exists() or ini_source is not None:
                 data = ini.read_bytes() if ini.exists() else ini_source.read_bytes()
                 key = ini.relative_to(root).as_posix()
-                managed_settings = deepcopy(state["files"].get(key, {}).get("settings", {}))
+                ini_record = state["files"].get(key, {})
+                managed_settings = deepcopy(ini_record.get("settings", {}))
+                asi_default = ini_record.get("asi_default", False)
                 requested = {section + "." + name for section, name in configuration}
                 old = {name: entry for name, entry in managed_settings.items()
                        if name not in requested or (entry.get("environment") and (entry["section"], entry["key"]) not in explicit_overrides)}
@@ -341,12 +344,31 @@ def apply_install(game, target, files, state_home, *, proxy="dxgi", configuratio
                         raise InstallerError("Effective INI configuration changed after placement planning")
                 for name in old:
                     del managed_settings[name]
+                # Save Settings serializes the nightly's default true as auto.
+                # Release only this implicit claim, retaining a conflict guard
+                # for later edits without acquiring any restoration rights.
+                asi = ("Plugins", "LoadAsiPlugins")
+                asi_label = ".".join(asi)
+                claim = managed_settings.get(asi_label, {})
+                implicit_true = claim.get("after") == "true" and not claim.get("environment")
+                request_default = configuration.get(asi) == "true" and asi not in explicit_overrides
+                if (request_default and (implicit_true or asi_default)) or (implicit_true and asi in explicit_overrides):
+                    raw = ini_value(data, *asi, None, raw=True)
+                    if ini.exists() and raw is not None and split_ini_comment(raw)[0].strip() == "auto":
+                        asi_default = True
+                        managed_settings.pop(asi_label, None)
+                        if request_default:
+                            # Omit the write from both rendering and rollback replay.
+                            configuration = {k: v for k, v in configuration.items() if k != asi}
+                    elif asi_default and request_default and ini_value(data, *asi, None) != "true":
+                        raise InstallerError("Managed INI setting was changed outside this recipe")
                 for (section, name), value in configuration.items():
                     label = section + "." + name
                     if (section, name) in explicit_overrides:
-                        from update_optiscaler_config import entries
+                        from update_optiscaler_config import entries, matches_override
                         current = entries(data)[(section, name)]
-                        if label in managed_settings and current["value"] != managed_settings[label]["after"]:
+                        if label in managed_settings and not matches_override(
+                                (section, name), current["value"], managed_settings[label]["after"]):
                             # Active ENV is a fresh request. Retain the latest
                             # displaced overlay value, not an obsolete original.
                             del managed_settings[label]
@@ -410,6 +432,7 @@ def apply_install(game, target, files, state_home, *, proxy="dxgi", configuratio
             ini_policy[ini.relative_to(root).as_posix()] = {
                 "version": 1, "configuration": [[s, k, v] for (s, k), v in (configuration or {}).items()],
                 "explicit": [list(key) for key in explicit_overrides], "retired": retired_environment,
+                "saved_selectors": True,
             }
         state["transaction"] = {"before": previous, "changes": changes,
                                 "asi_only": asi_only and not explicit_overrides and not retired_environment,
@@ -474,6 +497,8 @@ def apply_install(game, target, files, state_home, *, proxy="dxgi", configuratio
                 key = ini.relative_to(root).as_posix()
                 if key in state["files"]:
                     state["files"][key]["settings"] = managed_settings
+                    if asi_default:
+                        state["files"][key]["asi_default"] = True
             finished = deepcopy(state)
             finished.pop("transaction")
             save_state(journal, finished)
@@ -640,7 +665,8 @@ def ini_value(data, section, key, default="auto", *, raw=False):
     sections = [name for name in parser.sections() if name.casefold() == section.casefold()]
     if len(sections) > 1:
         raise InstallerError("Ambiguous configuration section")
-    if sections and not parser.has_option(sections[0], key):
+    # Skipping the implicit ASI write must still reject case-duplicate keys.
+    if sections and ((section, key) == ("Plugins", "LoadAsiPlugins") or not parser.has_option(sections[0], key)):
         matches = [name for name in parser.options(sections[0]) if name.casefold() == key.casefold()]
         if len(matches) > 1:
             raise InstallerError("Ambiguous configuration key")
@@ -702,18 +728,15 @@ def build_plan(game, target, core, *, plugins=None, proxy="dxgi", extra_librarie
     library = configured_path(game, target, "OptiScaler" if configured.casefold() == "auto" else configured)
     files = {}
     settings = {}
-    def library_override(value, key):
-        # LoadProxyLibrary tests per-library overrides against process CWD,
-        # unlike the separate OptiDllPath contract.
-        normalized = value.replace("\\", "/")
-        base = target
-        if not normalized.startswith("/") and not re.match(r"^[A-Za-z]:", normalized):
-            cwd = Path.cwd()
-            relative = cwd.relative_to(game).as_posix()
-            base = game if relative == "." else safe_target(game, relative)
-            if not base.is_dir():
-                raise InstallerError("Relative library override requires an existing in-game launch directory")
-        destination = configured_path(game, base, value)
+    def library_destination(name, default):
+        # Config.cpp resolves explicit library and plugin paths beside the proxy.
+        key = LIBRARY_KEYS.get(name.casefold())
+        override = path_value("Libraries", key) if key else "auto"
+        if override.casefold() == "auto":
+            return default
+        destination = configured_path(game, target, override)
+        if destination.suffix.casefold() != ".dll" and not destination.is_file():
+            destination /= name
         return destination
 
     def add(destination, source):
@@ -734,36 +757,16 @@ def build_plan(game, target, core, *, plugins=None, proxy="dxgi", extra_librarie
             destination = library.joinpath(*relative.parts[1:])
         else:
             destination = target / relative
-        key = LIBRARY_KEYS.get(source.name.casefold())
-        override = path_value("Libraries", key) if key else "auto"
-        if override.casefold() != "auto":
-            destination = library_override(override, key)
-            if destination.suffix.casefold() != ".dll" and not destination.is_file():
-                destination /= source.name
-        add(destination, source)
+        add(library_destination(source.name, destination), source)
     for name, source in (extra_libraries or {}).items():
-        destination = library / name
-        key = LIBRARY_KEYS.get(name.casefold())
-        override = path_value("Libraries", key) if key else "auto"
-        if override.casefold() != "auto":
-            destination = library_override(override, key)
-            if destination.suffix.casefold() != ".dll" and not destination.is_file():
-                destination /= name
+        destination = library_destination(name, library / name)
         relative = safe_target(game, destination.relative_to(game).as_posix()).relative_to(game).as_posix()
         files[relative] = source
     if plugins:
         value = path_value("Plugins", "Path")
         plugin_directory = library / "plugins"
         if value.casefold() != "auto":
-            # Custom PluginPath is consumed directly relative to process CWD.
-            normalized = value.replace("\\", "/")
-            base = target
-            if not normalized.startswith("/") and not re.match(r"^[A-Za-z]:", normalized):
-                relative = Path.cwd().relative_to(game).as_posix()
-                base = game if relative == "." else safe_target(game, relative)
-                if not base.is_dir():
-                    raise InstallerError("Relative plugin path requires an existing in-game launch directory")
-            plugin_directory = configured_path(game, base, value)
+            plugin_directory = configured_path(game, target, value)
         for name, source in plugins.items():
             if Path(name).name != name or not name.casefold().endswith(".asi"):
                 raise InstallerError("Unsupported plugin filename")
@@ -1005,6 +1008,10 @@ def main(argv=None):
                    if entry.get("environment") and (entry["section"], entry["key"]) not in overrides}
         data = restore_settings(data, retired)
     effective = render_overrides(data, overrides)
+    if (overrides.get(("FrameGen", "FGOutput"), "auto").strip().lower() not in ("auto", "nofg")
+            and ini_value(effective, "FrameGen", "FGInput").lower() == "nvngxfg"):
+        print("OptiScaler ignores FGOutput with NvngxFG input. Select a compatible input "
+              "and uninstall ANR to use a separate output.")
     plan = build_plan(root, target, core, proxy=proxy, plugins=plugins, extra_libraries=libraries, configuration_data=effective)
     plan["settings"].update(settings)
     plan["settings"].update(overrides)

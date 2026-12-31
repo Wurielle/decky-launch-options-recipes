@@ -50,7 +50,7 @@ class Contracts(fixtures.Fixture):
         main = self.game / 'oPtIsCaLeR'
         main.mkdir()
         self.engine().run('install', self.game)
-        self.assertTrue((main / 'custom/Apex Neural Rendering FG/dlssg/nvngx_dlssg.dll').is_file())
+        self.assertTrue((main / 'custom/Apex Neural Rendering/dlssg/nvngx_dlssg.dll').is_file())
         self.engine().run('uninstall', self.game)
         self.assertTrue(main.is_dir())
         self.assertFalse(list(main.iterdir()))
@@ -59,7 +59,7 @@ class Contracts(fixtures.Fixture):
         self.ini.write_bytes(self.original + b'[Libraries]\nOptiDllPath=missing\\library\n')
         self.engine().run('install', self.game)
         self.assertFalse((self.game / 'missing').exists())
-        self.assertTrue((self.game / 'custom/Apex Neural Rendering FG/dlssg/nvngx_dlssg.dll').is_file())
+        self.assertTrue((self.game / 'custom/Apex Neural Rendering/dlssg/nvngx_dlssg.dll').is_file())
 
     def test_absolute_z_path_honors_case_and_unicode_component_boundaries(self):
         main = self.game / 'Libß'
@@ -67,7 +67,7 @@ class Contracts(fixtures.Fixture):
         configured = str(main).replace('Libß', 'LIBSS')
         self.ini.write_bytes(self.original + b'[Libraries]\nOptiDllPath=Z:' + configured.encode() + b'\n')
         self.engine().run('install', self.game)
-        self.assertTrue((main / 'custom/Apex Neural Rendering FG/dlssg/nvngx_dlssg.dll').is_file())
+        self.assertTrue((main / 'custom/Apex Neural Rendering/dlssg/nvngx_dlssg.dll').is_file())
 
     def test_traversal_and_external_library_paths_fail_closed(self):
         for value in ('../outside', '/not/in/game', 'C:\\unknown', 'dir/../../outside'):
@@ -100,7 +100,7 @@ class Contracts(fixtures.Fixture):
     def test_modified_provider_and_user_additions_survive_off(self):
         engine = self.engine()
         engine.run('install', self.game)
-        dest = self.game / 'custom/Apex Neural Rendering FG'
+        dest = self.game / 'custom/Apex Neural Rendering'
         provider = dest / 'dlssg/nvngx_dlssg.dll'
         provider.write_bytes(b'foreign replacement')
         (dest / 'user.log').write_bytes(b'game log')
@@ -138,7 +138,7 @@ class Contracts(fixtures.Fixture):
                     raise RuntimeError('controlled OFF interruption')
         with self.assertRaisesRegex(RuntimeError, 'OFF interruption'):
             Interrupted(self.home, engine.manifest, fetch=engine.fetch).run('uninstall', self.game)
-        payload = self.game / 'custom/Apex Neural Rendering FG/dlssg/nr_fg.ini'
+        payload = self.game / 'custom/Apex Neural Rendering/dlssg/nr_fg.ini'
         payload.chmod(0o600)
         pending = next(engine.cache.glob('*.pending.json'))
         pending_bytes = pending.read_bytes()
@@ -153,7 +153,7 @@ class Contracts(fixtures.Fixture):
     def test_payload_chmod_after_preflight_is_rechecked_before_delete(self):
         engine = self.engine()
         engine.run('install', self.game)
-        payload = self.game / 'custom/Apex Neural Rendering FG/dlssg/nr_fg.ini'
+        payload = self.game / 'custom/Apex Neural Rendering/dlssg/nr_fg.ini'
         original = payload.read_bytes()
         class ConcurrentChmod(type(engine)):
             def applied(self, index):
@@ -180,7 +180,8 @@ class Contracts(fixtures.Fixture):
                 self.ini.chmod(0o600)
                 engine.run(action, self.game)
                 self.assertEqual(self.ini.stat().st_mode & 0o777, 0o600)
-                expected = fixtures.runtime().configure(self.original, fixtures.runtime().PROVIDER_KEYS + fixtures.runtime().HUDLESS_KEY) if action == 'install' else self.original
+                mod = fixtures.runtime()
+                expected = mod.configure(self.original, mod.framegen_keys('auto')) if action == 'install' else self.original
                 self.assertEqual(self.ini.read_bytes(), expected)
                 self.assertFalse(list(engine.cache.glob('*.pending.json')))
 
@@ -225,7 +226,7 @@ class Contracts(fixtures.Fixture):
     def test_modified_payload_permissions_are_preserved_on_off(self):
         engine = self.engine()
         engine.run('install', self.game)
-        file = self.game / 'custom/Apex Neural Rendering FG/dlssg/nr_fg.ini'
+        file = self.game / 'custom/Apex Neural Rendering/dlssg/nr_fg.ini'
         file.chmod(0o600)
         engine.run('uninstall', self.game)
         self.assertTrue(file.exists(), 'a user chmod is a foreign change')

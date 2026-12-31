@@ -2,6 +2,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import shlex
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -41,6 +42,47 @@ class InstallationTests(unittest.TestCase):
             path.write_bytes(data)
             result[relative] = path
         return result
+
+    def test_pinned_custom_provider_core_survives_failed_fresh_upgrade(self):
+        import artifacts
+        import game_discovery
+        downloads = json.loads((HERE / 'scripts/downloads.json').read_bytes())['downloads']
+        pin = downloads['optiscaler-0']
+        self.assertEqual(pin['tag'], 'nightly-20261231')
+        self.assertEqual(pin['sha256'], 'b242b9df1a7311bacdc3f0bac102183c1e515133ce45fb84ef038be9a38427c0')
+        self.assertEqual(pin['size'], 73086023)
+        ini = (HERE.parent / 'optiscaler/tests/fixtures/nightly-10.ini').read_bytes()
+        self.assertIn(b'custom FG', ini)
+        self.files({'OptiScaler.dll': b'custom provider core', 'OptiScaler.ini': ini,
+                    'OptiScaler/custom/Custom Plugins README.txt': b'custom provider',
+                    'OptiScaler/libxess_fg.dll': b'fixture'})
+        release = [{'tag_name': pin['tag'], 'draft': False, 'assets': [{
+            'name': pin['name'], 'browser_download_url': pin['url'],
+            'size': pin['size'], 'digest': 'sha256:' + pin['sha256']}]}]
+        with (patch.dict(os.environ, HOME=str(self.directory), USERPROFILE=str(self.directory)),
+              patch.object(artifacts, 'GAME_ROOT', None, create=True),
+              patch.object(artifacts, 'DOWNLOADS', downloads),
+              patch.object(artifacts, '_open', side_effect=TimeoutError('offline')) as request,
+              patch.object(game_discovery, 'discover_game_directory', return_value=self.target),
+              patch.object(self.installer, 'cached_package', return_value=self.payload) as package,
+              patch.object(self.installer, 'optional_components', return_value=({}, {}, {}, []))):
+            os.environ.pop('DLOR_OPTISCALER_ACTION', None)
+            os.environ.pop('DLOR_OPTISCALER_LATEST', None)
+            self.assertEqual(self.installer.main(['install', str(self.game)]), 0)
+            request.assert_not_called()
+            self.assertEqual(package.call_args.args[0]['sha256'], pin['sha256'])
+            journal = next((self.directory / '.dlor/state/dlor-optiscaler').glob('*/state.json'))
+            before = journal.read_bytes()
+            self.assertEqual(json.loads(before)['components'][0]['sha256'], pin['sha256'])
+            with self.assertRaisesRegex(TimeoutError, 'offline'):
+                self.installer.main(['upgrade', str(self.game)])
+            self.assertEqual(journal.read_bytes(), before)
+            self.assertEqual((self.target / 'dxgi.dll').read_bytes(), b'custom provider core')
+            request.side_effect = None
+            request.return_value = io.BytesIO(json.dumps(release).encode())
+            self.assertEqual(self.installer.main(['upgrade', str(self.game)]), 0)
+            self.assertEqual(package.call_args.args[0]['sha256'], pin['sha256'])
+            self.assertEqual((self.target / 'dxgi.dll').read_bytes(), b'custom provider core')
 
     def test_clean_name_discovery_installs_and_removes_only_renderer_files(self):
         from test_discovery import synthetic_pe
@@ -456,6 +498,211 @@ class InstallationTests(unittest.TestCase):
                         extra.rename(proxy)
                     else:
                         extra.unlink()
+
+    def asi_action(self, action, **overrides):
+        core = self.directory / "core"
+        (core / "OptiScaler").mkdir(parents=True, exist_ok=True)
+        (core / "OptiScaler.dll").write_bytes(b"synthetic core")
+        (core / "OptiScaler.ini").write_bytes(
+            b"\xef\xbb\xbf[Plugins]\r\nLoadAsiPlugins=auto\r\n[FrameGen]\r\n"
+            b"Enabled=auto\r\nFGInput=auto\r\nFGOutput=auto\r\n[User]\r\nFont=unchanged")
+        plugin = self.files({"OptiPatcher.asi": b"ASI"})
+        artifacts = types.SimpleNamespace(resolve_asset=lambda *a, **kw: {"tag": "nightly"})
+        discovery = types.SimpleNamespace(discover_game_directory=lambda *a, **kw: self.target)
+        with (patch.dict(sys.modules, artifacts=artifacts, game_discovery=discovery),
+              patch.object(self.installer, "cached_package", return_value=core),
+              patch.object(self.installer, "optional_components", return_value=(plugin, {}, {}, [])),
+              patch.dict(os.environ, HOME=str(self.directory), USERPROFILE=str(self.directory),
+                         clear=True, **overrides)):
+            self.assertEqual(self.installer.main([action, str(self.game)]), 0)
+
+    xefg = {"OptiScaler_FrameGen_Enabled": "true", "OptiScaler_FrameGen_FGInput": "dlssg",
+            "OptiScaler_FrameGen_FGOutput": "xefg"}
+
+    def test_framegen_reformatted_save_and_none_retire_original_selectors(self):
+        ini = self.target / "OptiScaler.ini"
+        self.asi_action("install", **self.xefg)
+        for action in ("upgrade", "install"):
+            saved = ini.read_bytes().replace(b"FGInput=dlssg", b"FGInput = DLSSG").replace(
+                b"FGOutput=xefg", b"FGOutput = XeFG").replace(b"Font=unchanged", b"Font=edited")
+            ini.write_bytes(saved)
+            self.asi_action(action, **self.xefg)
+            self.assertIn(b"FGInput =dlssg\r\nFGOutput =xefg", ini.read_bytes())
+            ini.write_bytes(saved)
+            self.asi_action(action)
+            self.assertIn(b"FGInput=auto\r\nFGOutput=auto", ini.read_bytes())
+            self.assertIn(b"Font=edited", ini.read_bytes())
+            self.asi_action("install", **self.xefg)
+        self.asi_action("uninstall")
+
+    def test_framegen_anr_over_expedition_preset_then_uninstall_none_and_explicit_auto(self):
+        # Use the actual ANR engine and a synthetic archive. The helpers have
+        # separate journals and neither has authority over the other's backup.
+        spec = importlib.util.spec_from_file_location(
+            "anr_fixture", HERE.parent / "anr-framegen/tests/test_lifecycle.py")
+        fixtures = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fixtures)
+        fixture = fixtures.Fixture()
+        fixture.home, fixture.fetches = self.directory, []
+        engine = fixture.synthetic_engine()
+        ini = self.target / "OptiScaler.ini"
+        ini.write_bytes(b"[FrameGen]\nEnabled=true\nFGInput=dlssg\nFGOutput=auto\n"
+                        b"FGNvngxReplacement=auto\nDisableHudless=auto\n[Plugins]\nLoadAsiPlugins=auto\n")
+        log = self.target / "OptiScaler/custom/Apex Neural Rendering/dlssg/nr_fg-20261231-175030.log"
+        log.parent.mkdir(parents=True)
+        log.write_bytes(b"keep")
+        enabled = {"OptiScaler_FrameGen_Enabled": "true"}
+        with patch.dict(os.environ, enabled, clear=True):
+            for action in ("install", "upgrade"):
+                self.asi_action(action, **enabled)
+            engine.run("install", self.game)
+        self.assertIn(b"FGInput=nvngxfg\nFGOutput=auto", ini.read_bytes())
+        root = HERE.parents[1]
+        preset = json.loads((root / "presets/steam/1903340/steam-deck.json").read_bytes())["launchOptions"]
+        options = {(r["id"], o["id"]): o for r in json.loads((root / "recipes.json").read_bytes())
+                   for o in r["launchOptions"]}
+        choices = {}
+        for item in preset:
+            command = options[item["recipeId"], item["launchOptionId"]]["on"]
+            for token in shlex.split(command):
+                if token.startswith("OptiScaler_FrameGen_"):
+                    key, value = token.split("=", 1)
+                    choices[key] = value
+        self.assertEqual(choices, self.xefg)
+        for recipe, prefix in (("anr-framegen", "optiscaler"), ("dlor-optiscaler", "dlor-optiscaler")):
+            control = options[recipe, prefix + "-framegen-anr-install"]
+            self.assertEqual(control["priority"], -2)
+            self.assertIn("run anr-framegen install ", control["on"])
+            self.assertEqual(options[recipe, prefix + "-framegen-anr-uninstall"]["priority"], 1)
+            for action in ("install", "upgrade"):
+                self.asi_action(action, **choices)
+                self.assertIn(b"FGInput=dlssg\nFGOutput=xefg", ini.read_bytes())
+            with patch.dict(os.environ, choices, clear=True):
+                engine.run("install", self.game)
+            self.assertIn(b"Enabled=true\nFGInput=nvngxfg\nFGOutput=auto\n"
+                          b"FGNvngxReplacement=Apex Neural Rendering\nDisableHudless=false", ini.read_bytes())
+        engine.run("uninstall", self.game)
+        self.assertIn(b"FGInput=dlssg\nFGOutput=xefg", ini.read_bytes())
+        self.assertIn(b"FGNvngxReplacement=auto\nDisableHudless=auto", ini.read_bytes())
+        self.asi_action("install", **choices)
+        self.asi_action("upgrade", **choices)
+        self.assertIn(b"FGInput=dlssg\nFGOutput=xefg", ini.read_bytes())
+        self.assertEqual(log.read_bytes(), b"keep")
+        # None retires the core preset to the previous input, whatever its source.
+        self.asi_action("install")
+        self.assertIn(b"FGInput=nvngxfg\nFGOutput=auto", ini.read_bytes())
+        for action in ("install", "upgrade"):
+            ini.write_bytes(ini.read_bytes().replace(b"FGOutput=auto", b"FGOutput = XeFG"))
+            self.asi_action(action, OptiScaler_FrameGen_FGInput="auto", OptiScaler_FrameGen_FGOutput="auto")
+            self.assertIn(b"FGInput=auto\nFGOutput =auto", ini.read_bytes())
+
+    def test_framegen_active_choices_win_over_changed_save_and_restore_edits(self):
+        ini = self.target / "OptiScaler.ini"
+        self.asi_action("install", **self.xefg)
+        saved = ini.read_bytes().replace(b"FGInput=dlssg", b"FGInput = NvngxFG").replace(
+            b"FGOutput=xefg", b"FGOutput = FSRFG").replace(b"Font=unchanged", b"Font=edited")
+        for action in ("install", "upgrade"):
+            ini.write_bytes(saved)
+            self.asi_action(action, **self.xefg)
+            self.assertIn(b"FGInput =dlssg\r\nFGOutput =xefg", ini.read_bytes())
+            self.asi_action(action, OptiScaler_FrameGen_FGOutput="auto", FrameGen_FGOutput="xefg")
+            self.assertIn(b"FGInput = NvngxFG\r\nFGOutput =auto", ini.read_bytes())
+        self.asi_action("uninstall")
+        self.assertIn(b"FGInput = NvngxFG\r\nFGOutput = FSRFG", ini.read_bytes())
+        self.assertIn(b"Font=edited", ini.read_bytes())
+
+    def test_asi_default_after_save_allows_xefg_and_survives_uninstall(self):
+        ini = self.target / "OptiScaler.ini"
+        for first, saved in (("install", b"LoadAsiPlugins=auto"),
+                             ("upgrade", b"  LoadAsiPlugins = auto \t; keep annotation  ")):
+            with self.subTest(first=first):
+                self.asi_action("install")
+                self.assertIn(b"LoadAsiPlugins=true", ini.read_bytes())
+                normalized = ini.read_bytes().replace(b"LoadAsiPlugins=true", saved)
+                ini.write_bytes(normalized)
+                journal = next((self.directory / ".dlor/state/dlor-optiscaler").glob("*/state.json"))
+                expected = normalized.replace(b"Enabled=auto", b"Enabled=true").replace(
+                    b"FGInput=auto", b"FGInput=dlssg").replace(b"FGOutput=auto", b"FGOutput=xefg")
+                for action in (first, "install", "upgrade"):
+                    self.asi_action(action, **self.xefg)
+                    self.assertEqual(ini.read_bytes(), expected)
+                    files = json.loads(journal.read_bytes())["files"]
+                    self.assertNotIn("Plugins.LoadAsiPlugins", files[ini.relative_to(self.game).as_posix()]["settings"])
+                self.asi_action("uninstall")
+                self.assertEqual(ini.read_bytes(), normalized)
+                self.assertEqual(json.loads(journal.read_bytes())["files"], {})
+                ini.unlink()
+
+    def test_asi_default_keeps_conflicts_and_explicit_overrides(self):
+        ini = self.target / "OptiScaler.ini"
+        self.asi_action("install")
+        journal = next((self.directory / ".dlor/state/dlor-optiscaler").glob("*/state.json"))
+        original = ini.read_bytes()
+        normalized = original.replace(b"LoadAsiPlugins=true", b"LoadAsiPlugins=auto")
+        for released in (False, True):
+            if released:
+                ini.write_bytes(normalized)
+                self.asi_action("install")
+                self.assertEqual(ini.read_bytes(), normalized)
+            before = journal.read_bytes()
+            for value in (b"false", b"custom", b'"auto"', b"auto\r\nloadasiplugins=false"):
+                edited = original.replace(b"LoadAsiPlugins=true", b"LoadAsiPlugins=" + value)
+                ini.write_bytes(edited)
+                for action in ("install", "upgrade"):
+                    with self.subTest(action=action, value=value, released=released):
+                        with self.assertRaises(self.installer.InstallerError):
+                            self.asi_action(action, **self.xefg)
+                        self.assertEqual(ini.read_bytes(), edited)
+                        self.assertEqual(journal.read_bytes(), before)
+        ini.write_bytes(normalized)
+        for value in ("false", "true", "false"):
+            self.asi_action("upgrade", OptiScaler_Plugins_LoadAsiPlugins=value)
+            self.assertEqual(ini.read_bytes(), normalized.replace(b"LoadAsiPlugins=auto", b"LoadAsiPlugins=" + value.encode()))
+        self.asi_action("install")
+        self.assertEqual(ini.read_bytes(), normalized)
+        # An explicit auto can displace an edit and still owns its rollback.
+        disabled = normalized.replace(b"LoadAsiPlugins=auto", b"LoadAsiPlugins=false")
+        ini.write_bytes(disabled)
+        for action in ("install", "upgrade"):
+            self.asi_action(action, OptiScaler_Plugins_LoadAsiPlugins="auto")
+            self.assertEqual(ini.read_bytes(), normalized)
+        self.asi_action("uninstall")
+        self.assertEqual(ini.read_bytes(), disabled)
+
+    def test_asi_default_does_not_relax_other_owned_settings(self):
+        ini = self.target / "OptiScaler.ini"
+        original = b"[Plugins]\nLoadAsiPlugins=false\n[User]\nOther=false\n"
+        ini.write_bytes(original)
+        files = self.files({"OptiScaler.ini": original})
+        settings = {("Plugins", "LoadAsiPlugins"): "true", ("User", "Other"): "true"}
+        self.installer.apply_install(self.game, self.target, files, self.state, configuration=settings)
+        edited = original.replace(b"false", b"auto")
+        ini.write_bytes(edited)
+        with self.assertRaisesRegex(self.installer.InstallerError, "changed outside"):
+            self.installer.apply_install(self.game, self.target, files, self.state, configuration=settings)
+        self.assertEqual(ini.read_bytes(), edited)
+        self.installer.uninstall(self.game, self.state)
+        self.assertEqual(ini.read_bytes(), edited)
+
+    def test_asi_default_interrupted_xefg_recovers_normalized_ini(self):
+        ini = self.target / "OptiScaler.ini"
+        self.asi_action("install")
+        normalized = ini.read_bytes().replace(b"LoadAsiPlugins=true", b"LoadAsiPlugins = auto")
+        ini.write_bytes(normalized)
+        save = self.installer.save_state
+
+        def interrupt(path, state):
+            if state.get("transaction") and ini.read_bytes() != normalized:
+                raise SystemExit("interrupted")
+            save(path, state)
+
+        with (patch.object(self.installer, "save_state", interrupt),
+              patch.object(self.installer, "recover_transaction", side_effect=SystemExit("interrupted")),
+              self.assertRaises(SystemExit)):
+            self.asi_action("upgrade", **self.xefg)
+        self.assertIn(b"FGOutput=xefg", ini.read_bytes())
+        self.asi_action("uninstall")
+        self.assertEqual(ini.read_bytes(), normalized)
 
     def test_cli_applies_explicit_environment_and_restores_on_off(self):
         core = self.directory / "core"
@@ -1092,15 +1339,15 @@ class InstallationTests(unittest.TestCase):
         original = b"\xef\xbb\xbf[Libraries]\r\nOptiDllPath=support ; literal # name\r\nXeSSPath=custom ; literal # name/libxess.dll\r\n[Plugins]\r\nPath=plugins ; literal # name\r\nLoadAsiPlugins=false ; keep annotation\r\n"
         ini.write_bytes(original)
         expected = {
-            ("Libraries", "XeSSPath"): self.game / "custom ; literal # name/libxess.dll",
-            ("Plugins", "Path"): self.game / "plugins ; literal # name",
+            ("Libraries", "XeSSPath"): self.target / "custom ; literal # name/libxess.dll",
+            ("Plugins", "Path"): self.target / "plugins ; literal # name",
         }
         for iteration in range(3):
             with chdir(self.game):
                 plan = self.installer.build_plan(self.game, self.target, core, plugins={"fixture.asi": plugin})
             self.assertIn((self.target.relative_to(self.game) / "support ; literal # name/fakenvapi.dll").as_posix(), plan["files"])
-            self.assertIn("custom ; literal # name/libxess.dll", plan["files"])
-            self.assertIn("plugins ; literal # name/fixture.asi", plan["files"])
+            self.assertIn(expected[("Libraries", "XeSSPath")].relative_to(self.game).as_posix(), plan["files"])
+            self.assertIn((expected[("Plugins", "Path")] / "fixture.asi").relative_to(self.game).as_posix(), plan["files"])
             self.installer.apply_install(self.game, self.target, plan["files"], self.state, configuration=plan["settings"], relative_to_root=True)
             data = ini.read_bytes()
             for (_, key), destination in expected.items():
@@ -1177,7 +1424,7 @@ class InstallationTests(unittest.TestCase):
         if genuine:
             self.assertTrue(self.installer.identifies_optiscaler(Path(genuine)))
 
-    def test_per_library_override_uses_launch_cwd_and_restores_configuration(self):
+    def test_per_library_override_uses_proxy_folder_and_restores_configuration(self):
         from contextlib import chdir
         core = self.directory / "nightly fixture"
         (core / "OptiScaler").mkdir(parents=True)
@@ -1190,28 +1437,25 @@ class InstallationTests(unittest.TestCase):
         ini = self.target / "OptiScaler.ini"
         original = b"[Libraries]\nOptiDllPath=custom-support\nXeSSPath=custom/libxess.dll\nNvapiPath=other-libs\n[Plugins]\nPath=my_plugins\n"
         ini.write_bytes(original)
-        existing = self.game / "custom/libxess.dll"
+        existing = self.target / "custom/libxess.dll"
         existing.parent.mkdir()
         existing.write_bytes(b"original user XeSS")
         for libraries, expected in (({}, b"bundled XeSS"), ({"libxess.dll": extra}, b"optional XeSS")):
             with self.subTest(extra=bool(libraries)):
                 with chdir(self.game):
                     plan = self.installer.build_plan(self.game, self.target, core, extra_libraries=libraries)
-                self.assertIn("custom/libxess.dll", plan["files"], "Relative override was placed beside renderer instead of process CWD")
-                self.assertIn("other-libs/fakenvapi.dll", plan["files"])
+                self.assertIn(existing.relative_to(self.game).as_posix(), plan["files"])
+                self.assertIn((self.target.relative_to(self.game) / "other-libs/fakenvapi.dll").as_posix(), plan["files"])
                 self.assertEqual(plan["settings"], {})
                 self.assertNotIn(("Libraries", "OptiDllPath"), plan["settings"])
                 self.assertNotIn(("Plugins", "Path"), plan["settings"])
                 self.installer.apply_install(self.game, self.target, plan["files"], self.state, configuration=plan["settings"], relative_to_root=True)
                 self.assertEqual(existing.read_bytes(), expected)
                 self.assertEqual(ini.read_bytes(), original)
-                # No path normalization is persisted; unsafe later CWD is refused.
+                self.assertFalse((self.game / "custom").exists())
                 with chdir(self.directory):
-                    with self.assertRaises(ValueError):
-                        self.installer.build_plan(self.game, self.target, core, extra_libraries=libraries)
-                with chdir(self.game):
                     repeated = self.installer.build_plan(self.game, self.target, core, extra_libraries=libraries)
-                self.assertIn("custom/libxess.dll", repeated["files"])
+                self.assertEqual(repeated["files"], plan["files"])
                 self.installer.apply_install(self.game, self.target, repeated["files"], self.state, configuration=repeated["settings"], relative_to_root=True)
                 ini.write_bytes(ini.read_bytes() + b"UserAdded=keep\n")
                 self.installer.uninstall(self.game, self.state)
@@ -1219,40 +1463,33 @@ class InstallationTests(unittest.TestCase):
                 self.assertEqual(ini.read_bytes(), original + b"UserAdded=keep\n")
                 ini.write_bytes(original)
 
-    def test_relative_per_library_override_refuses_unverified_launch_cwd(self):
-        core = self.directory / "core"
-        (core / "OptiScaler").mkdir(parents=True)
-        (core / "OptiScaler.dll").write_bytes(b"synthetic core")
-        (core / "OptiScaler.ini").write_bytes(b"[Libraries]\nXeSSPath=custom/libxess.dll\n")
-        (core / "libxess.dll").write_bytes(b"synthetic XeSS")
-        (self.game / "Case").mkdir()
-        (self.game / "case").mkdir()
-        (self.game / "link").symlink_to(self.target, target_is_directory=True)
-        for cwd in (self.directory, self.game / "missing", self.game / "Case", self.game / "link"):
-            with self.subTest(cwd=cwd), patch.object(Path, "cwd", return_value=cwd):
-                with self.assertRaises(ValueError, msg="Unverified CWD must not silently use the renderer directory"):
-                    self.installer.build_plan(self.game, self.target, core)
-        self.assertEqual(list(self.target.iterdir()), [])
-
-    def test_relative_plugin_path_refuses_unverified_launch_cwd(self):
+    def test_relative_library_and_plugin_paths_reject_unsafe_proxy_descendants(self):
         from contextlib import chdir
         core = self.directory / "core"
         (core / "OptiScaler").mkdir(parents=True)
         (core / "OptiScaler.dll").write_bytes(b"synthetic core")
-        (core / "OptiScaler.ini").write_bytes(b"[Plugins]\nPath=my_plugins\n")
+        (core / "OptiScaler/libxess.dll").write_bytes(b"synthetic XeSS")
         plugin = self.directory / "fixture.asi"
         plugin.write_bytes(b"synthetic ASI")
-        (self.game / "Case").mkdir()
-        (self.game / "case").mkdir()
-        (self.game / "link").symlink_to(self.target, target_is_directory=True)
-        with chdir(self.directory):
-            with self.assertRaises(ValueError, msg="Outside-game CWD must not silently use the game root"):
-                self.installer.build_plan(self.game, self.target, core, plugins={"fixture.asi": plugin})
-        for cwd in (self.game / "missing", self.game / "Case", self.game / "link"):
-            with self.subTest(cwd=cwd), patch.object(Path, "cwd", return_value=cwd):
-                with self.assertRaises(ValueError):
-                    self.installer.build_plan(self.game, self.target, core, plugins={"fixture.asi": plugin})
-        self.assertEqual(list(self.target.iterdir()), [])
+        outside = self.directory / "outside"
+        outside.mkdir()
+        link = self.target / "redirect"
+        bad = ["../../../outside", "redirect"]
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(outside), str(link))
+        else:
+            link.symlink_to(outside, target_is_directory=True)
+            (self.target / "Case").mkdir()
+            (self.target / "case").mkdir()
+            bad.append("Case")
+        for value in bad:
+            for section, key in (("Libraries", "XeSSPath"), ("Plugins", "Path")):
+                with self.subTest(section=section, value=value), chdir(self.game):
+                    (core / "OptiScaler.ini").write_text(f"[{section}]\n{key}={value}\n")
+                    with self.assertRaises(ValueError):
+                        self.installer.build_plan(self.game, self.target, core, plugins={"fixture.asi": plugin})
+        self.assertEqual(list(outside.iterdir()), [])
         # The default path is library-relative, independent of launch CWD.
         (core / "OptiScaler.ini").write_bytes(b"[Plugins]\nPath=auto\n")
         with chdir(self.directory):
@@ -1276,9 +1513,8 @@ class InstallationTests(unittest.TestCase):
         foreign.write_bytes(b"original user plugin")
         plugin = self.directory / "OptiPatcher.asi"
         plugin.write_bytes(b"synthetic ASI")
-        # Custom PluginPath is passed directly to filesystem operations, so
-        # relative values use process CWD, not the game or library directory.
-        with chdir(self.target):
+        # The explicit path follows the proxy even when launched elsewhere.
+        with chdir(self.game):
             plan = self.installer.build_plan(self.game, self.target, core, plugins={"OptiPatcher.asi": plugin}, proxy="dxgi")
         prefix = self.target.relative_to(self.game).as_posix()
         self.assertIn(prefix + "/dxgi.dll", plan["files"])
@@ -1289,11 +1525,8 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(plan["settings"][("Plugins", "LoadAsiPlugins")], "true")
         self.assertNotIn(prefix + "/OptiScaler/libxess.dll", plan["files"])
         self.installer.apply_install(self.game, self.target, plan["files"], self.state, configuration=plan["settings"], relative_to_root=True)
-        with chdir(self.directory):
-            with self.assertRaises(ValueError):
-                self.installer.build_plan(self.game, self.target, core, plugins={"OptiPatcher.asi": plugin})
         self.assertEqual(ini.read_bytes(), original.replace(b"LoadAsiPlugins=false", b"LoadAsiPlugins=true"))
-        with chdir(self.target):
+        with chdir(self.directory):
             repeated = self.installer.build_plan(self.game, self.target, core, plugins={"OptiPatcher.asi": plugin})
         self.assertEqual(repeated["files"], plan["files"])
         self.installer.apply_install(self.game, self.target, repeated["files"], self.state, configuration=repeated["settings"], relative_to_root=True)

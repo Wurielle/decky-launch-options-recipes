@@ -221,7 +221,7 @@ class FsrSourceTests(unittest.TestCase):
 
     def test_profile_custom_fsr_library_paths_preserve_ini_and_restore_foreign_original(self):
         self.add_optimized()
-        for path_value, relative in (("custom fsr/Selected.DLL", "custom fsr/Selected.DLL"),
+        for path_value, relative in (("custom fsr/Selected.DLL", "nested renderer/custom fsr/Selected.DLL"),
                                      (str(self.game / "absolute fsr"), "absolute fsr/" + DLL)):
             with self.subTest(path=relative):
                 ini = self.target / "OptiScaler.ini"

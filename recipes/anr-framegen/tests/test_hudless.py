@@ -6,6 +6,7 @@ import test_updates
 
 class Hudless(fixtures.Fixture):
     old_engine = test_updates.Updates.old_engine
+    engine = test_updates.b19_engine
 
     def test_fresh_true_and_absent_are_owned_and_exactly_restored(self):
         for value in (None, b'true'):

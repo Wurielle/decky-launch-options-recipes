@@ -3,11 +3,11 @@
   "downloads": {
     "optiscaler-0": {
       "repository": "optiscaler/OptiScaler-nightly",
-      "tag": "nightly-20261025",
-      "name": "OptiScaler_v10.0.0-pre1_20261025.7z",
-      "url": "https://github.com/optiscaler/OptiScaler-nightly/releases/download/nightly-20261025/OptiScaler_v10.0.0-pre1_20261025.7z",
-      "sha256": "6bb2e9cd6ac0204c76c974df1c202afb1fc7a765844a9ccf608103557aa595fe",
-      "size": 57146678,
+      "tag": "nightly-20261231",
+      "name": "OptiScaler_v10.0.1-pre1_20261231_248994c9.7z",
+      "url": "https://github.com/optiscaler/OptiScaler-nightly/releases/download/nightly-20261231/OptiScaler_v10.0.1-pre1_20261231_248994c9.7z",
+      "sha256": "b242b9df1a7311bacdc3f0bac102183c1e515133ce45fb84ef038be9a38427c0",
+      "size": 73086023,
       "channel": "nightly"
     },
     "optipatcher-0": {
@@ -157,10 +157,10 @@
   },
   "runtime": {
     "loader.py": "6f57c1a7a8998cb88c44ce5daef9608f8aad5cbee279b1207c61586bd53cb703",
-    "installer.py": "703bb92a0719c89b7bc6eb069b56df18241f3d3a3e69f22666753bcf93b24e7b",
+    "installer.py": "99b8a0461f6d55e5bc60ec6f5623e9cbfc271b8b6d646c60fe244890b119b98d",
     "artifacts.py": "a20f98ce8f8bdfe573e71e9db646277f1333e7ae3b6fc7ffcae9477d6dd4bc5c",
     "game_discovery.py": "870fc3d0cdd061a74058881a52f31136b46eb2fc7ea78bacbcf644bc5f6cfb74",
-    "update_optiscaler_config.py": "34636a08c72576963ce7fa325e917a9e9ea1e00ecb5c352561377c098048a809",
+    "update_optiscaler_config.py": "a921ba9d18d559908f5451fed6f9b9f52f93cea7a4ad63c017e2385b0c5b30d5",
     "nightly.py": "56f8af162d4cb22b5f1074d09be175c6a1ac9a5929f873d919dfb7830129f9fd"
   }
 }

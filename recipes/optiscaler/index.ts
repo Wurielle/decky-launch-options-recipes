@@ -337,7 +337,12 @@ const vsyncOptions = (version: OptiScalerVersion): LaunchOption[] => vsyncValues
     name: 'OptiScaler VSync',
     on: value.value === null ? '' : version === '0.9'
         ? `VSync_OverrideVsync="${value.override}" VSync_ForceVsync="${value.value}"`
-        : `${optiScalerEnv('VSync_OverrideVsync', value.override)} ${optiScalerEnv('VSync_ForceVsync', value.value)}`,
+        : [
+            optiScalerEnv('VSync_OverrideVsync', value.override),
+            optiScalerEnv('VSync_ForceVsync', value.value),
+            // DXVK and vkd3d-proton bypass ForceVsync on the Vulkan route.
+            optiScalerEnv('VSync_VsyncThroughVulkan', value.value === 'auto' ? 'auto' : false),
+        ].join(' '),
     off: '',
     enableGlobally: false,
     valueId: 'optiscaler-vsync',

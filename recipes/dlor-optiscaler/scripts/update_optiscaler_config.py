@@ -138,12 +138,21 @@ def render_overrides(data, overrides):
     return (b"\xef\xbb\xbf" if data.startswith(b"\xef\xbb\xbf") else b"") + "".join(lines).encode()
 
 
-def restore_overrides(data, settings):
+def matches_override(key, value, expected):
+    # SaveIni writes enum names such as "FGOutput = XeFG". A formatting
+    # change must not become the rollback value on the next launch.
+    if key in (("FrameGen", "FGInput"), ("FrameGen", "FGOutput")):
+        return value.strip().casefold() == expected.strip().casefold()
+    return value == expected
+
+
+def restore_overrides(data, settings, *, saved_selectors=True):
     indexed = entries(data)
     lines = data.decode("utf-8-sig").splitlines(keepends=True)
     for entry in settings.values():
         key = (entry["section"], entry["key"])
         current = indexed.get(key)
-        if current and current["value"] == entry["after"]:
+        if current and (current["value"] == entry["after"] or
+                        saved_selectors and matches_override(key, current["value"], entry["after"])):
             lines[current["index"]] = entry["before_line"]
     return (b"\xef\xbb\xbf" if data.startswith(b"\xef\xbb\xbf") else b"") + "".join(lines).encode()
