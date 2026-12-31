@@ -111,8 +111,8 @@ def _run(recipe, script, action):
 
 BUNDLE_RECIPE = 'dlor-optiscaler'
 BUNDLE_REPOSITORY = 'Wurielle/decky-launch-options-recipes'
-BUNDLE_REVISION = 'a903cc42db194ee66b0de9cef1681ba9eaf07864'
-MANIFEST_SHA256 = 'b8a9b7c8b707bb9369368e33cc2b4376b85f633869cc8a39ae3aa46571b979c4'
+BUNDLE_REVISION = 'ccb37ef708f84d17d9ae5dad02c53c19c880de3a'
+MANIFEST_SHA256 = 'dee6dee76f27754fcec8900548b7df8d86c072b87914fb30dd24529a4c9c2bc1'
 MODULES = ('loader.py', 'installer.py', 'artifacts.py', 'game_discovery.py', 'update_optiscaler_config.py', 'nightly.py')
 OPERATION = 'install'
 
