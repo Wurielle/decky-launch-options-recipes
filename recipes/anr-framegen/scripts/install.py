@@ -102,8 +102,8 @@ def _run(recipe, script, action):
 
 BUNDLE_RECIPE = 'anr-framegen'
 BUNDLE_REPOSITORY = 'Wurielle/decky-launch-options-recipes'
-BUNDLE_REVISION = 'a903cc42db194ee66b0de9cef1681ba9eaf07864'
-MANIFEST_SHA256 = 'ef658368e6d9ad382a5c98c105445ce4748169bbfad36c07a26d4336f4652180'
+BUNDLE_REVISION = 'bd1c80cbe22122eea65323345856fd9ddd04fe81'
+MANIFEST_SHA256 = '7fd4fc4592a9e052b9df33106a159cbd9411a9a640b044955b02e1b48748c666'
 MODULES = ('loader.py',)
 OPERATION = 'install'
 
