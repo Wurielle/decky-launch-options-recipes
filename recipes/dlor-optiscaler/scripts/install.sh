@@ -111,8 +111,8 @@ def _run(recipe, script, action):
 
 BUNDLE_RECIPE = 'dlor-optiscaler'
 BUNDLE_REPOSITORY = 'Wurielle/decky-launch-options-recipes'
-BUNDLE_REVISION = '2cee21b72a206f72e4c5d0445a9d3335853898c1'
-MANIFEST_SHA256 = '045239594482583471d370e77deb23d7019d376ae6e70d9c1aa8d2fdb75d2fcb'
+BUNDLE_REVISION = '58324fa6c0552c3039d439ffffcae26938357a2a'
+MANIFEST_SHA256 = '7c10f021336560169a58e78dd3a3efa6035095a43a613b248a926bc79566e6a5'
 MODULES = ('loader.py', 'installer.py', 'artifacts.py', 'game_discovery.py', 'update_optiscaler_config.py', 'nightly.py')
 OPERATION = 'install'
 
@@ -215,6 +215,8 @@ def run_bundle(args, operation, repository, revision, manifest_hash):
 
     signal.signal(signal.SIGTERM, interrupt)
     signal.signal(signal.SIGINT, interrupt)
+    if hasattr(signal, 'SIGHUP'):
+        signal.signal(signal.SIGHUP, interrupt)
     cache = _source_cache(BUNDLE_RECIPE, revision, MODULES)
     base = f'https://raw.githubusercontent.com/{repository}/{revision}/recipes/{BUNDLE_RECIPE}/scripts/'
     with tempfile.TemporaryDirectory(dir=cache, prefix='.loader.') as temporary:

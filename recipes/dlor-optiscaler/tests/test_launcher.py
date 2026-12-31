@@ -127,7 +127,7 @@ def main(argv=None):
 
     def test_loader_rechecks_readonly_manifest_snapshot_before_module_fetch(self):
         self.generate()
-        self.inject("        return _child([sys.executable", """
+        self.inject("\n        return _child([sys.executable", """
         assert manifest.stat().st_mode & 0o777 == 0o400
         assert loader.stat().st_mode & 0o777 == 0o400
         manifest.chmod(0o600)
@@ -247,7 +247,7 @@ def main(argv=None):
             "    while True: time.sleep(0.02)\nargs = sys.argv[1:]"))
         sentinel = subprocess.Popen([sys.executable, '-I', '-B', '-c', 'import time; time.sleep(30)'])
         try:
-            for signum in (signal.SIGINT, signal.SIGTERM):
+            for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
                 with self.subTest(signal=signum):
                     ready.unlink(missing_ok=True)
                     process = subprocess.Popen(['bash', str(self.scripts / 'install.sh'), str(self.game)],
@@ -1098,7 +1098,7 @@ os.execv('/usr/bin/sha256sum', ['sha256sum', *sys.argv[1:]])
             "args = sys.argv[1:]"))
         sentinel = subprocess.Popen([sys.executable, '-I', '-B', '-c', 'import time; time.sleep(30)'])
         try:
-            for signum in (signal.SIGINT, signal.SIGTERM):
+            for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
                 with self.subTest(signal=signum):
                     ready.unlink(missing_ok=True)
                     process = subprocess.Popen(['bash', str(self.scripts / 'install.sh'), str(self.game)],

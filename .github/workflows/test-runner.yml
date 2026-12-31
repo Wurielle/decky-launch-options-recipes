@@ -51,6 +51,12 @@ jobs:
         run: python3 scripts/test-log-retention.py -v
       - name: Test REFramework logging and launch continuation
         run: python3 -I -B -m unittest discover -s recipes/reframework/tests -v
+      - name: Test bundle cancellation and snapshot checks offline
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          python3 -I -B -m unittest discover -s recipes/dlor-optiscaler/tests -p test_launcher.py -k cancels_only -k rechecks_readonly_manifest -v
+          python3 -I -B -m unittest discover -s recipes/anr-framegen/tests -p test_bootstrap.py -k direct_loader_termination -v
       - name: Test OptiScaler logging and launch continuation
         run: python3 -I -B -m unittest discover -s recipes/optiscaler/tests -p test_logging.py -v
       - name: Test Non-Steam window helper

@@ -102,8 +102,8 @@ def _run(recipe, script, action):
 
 BUNDLE_RECIPE = 'anr-framegen'
 BUNDLE_REPOSITORY = 'Wurielle/decky-launch-options-recipes'
-BUNDLE_REVISION = '886734a353d4d39964a11bdc52922cdb08871fcd'
-MANIFEST_SHA256 = 'e890deb2384e367c969bc8fb3087e0e0f068df44b186efca68774cc0039b10cc'
+BUNDLE_REVISION = '58324fa6c0552c3039d439ffffcae26938357a2a'
+MANIFEST_SHA256 = '52f179cea83214e42bcbd8af2b4eb8b7f1ee56c7a042186d31ced537434ed81b'
 MODULES = ('loader.py',)
 OPERATION = 'uninstall'
 
@@ -206,6 +206,8 @@ def run_bundle(args, operation, repository, revision, manifest_hash):
 
     signal.signal(signal.SIGTERM, interrupt)
     signal.signal(signal.SIGINT, interrupt)
+    if hasattr(signal, 'SIGHUP'):
+        signal.signal(signal.SIGHUP, interrupt)
     cache = _source_cache(BUNDLE_RECIPE, revision, MODULES)
     base = f'https://raw.githubusercontent.com/{repository}/{revision}/recipes/{BUNDLE_RECIPE}/scripts/'
     with tempfile.TemporaryDirectory(dir=cache, prefix='.loader.') as temporary:

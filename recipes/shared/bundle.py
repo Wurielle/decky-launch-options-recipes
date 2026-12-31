@@ -96,6 +96,8 @@ def run_bundle(args, operation, repository, revision, manifest_hash):
 
     signal.signal(signal.SIGTERM, interrupt)
     signal.signal(signal.SIGINT, interrupt)
+    if hasattr(signal, 'SIGHUP'):
+        signal.signal(signal.SIGHUP, interrupt)
     cache = _source_cache(BUNDLE_RECIPE, revision, MODULES)
     base = f'https://raw.githubusercontent.com/{repository}/{revision}/recipes/{BUNDLE_RECIPE}/scripts/'
     with tempfile.TemporaryDirectory(dir=cache, prefix='.loader.') as temporary:

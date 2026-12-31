@@ -2,8 +2,6 @@
 
 This updater requires Decky Loader on Linux. You can configure it in the Linux
 desktop app or in Decky on Linux. On Windows the catalog hides the updater.
-Previously saved commands log a skip and return success without contacting
-Decky or downloading a release.
 
 **Auto Update Decky Launch Options** is a global dropdown with no dedicated group
 and **None** as its only default. Select **Regular** or **With store** globally
