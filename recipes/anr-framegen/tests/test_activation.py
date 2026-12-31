@@ -54,6 +54,120 @@ class Activation(fixtures.Fixture):
         self.assertEqual(list(log.parent.iterdir()), [log])
         self.assertEqual(log.read_bytes(), b'preserve this provider log')
 
+    def test_runtime_residue_after_off_survives_reinstall_and_off_unowned(self):
+        engine = self.synthetic_engine()
+        directory = self.game / 'OptiScaler/custom/Apex Neural Rendering/dlssg'
+        sr = directory.parent / 'dlss/user.ini'
+        sr.parent.mkdir(parents=True)
+        sr.write_bytes(b'preserve SR')
+        engine.run('install', self.game)
+        log = directory / 'nr_fg-20261231-175030.log'
+        log.write_bytes(b'log')
+        bridge = directory / 'bridge'
+        bridge.mkdir()
+        reference = self.home / 'vulkan-1.dll'
+        reference.write_bytes(b'system fixture')
+        loader = directory / 'anr-vkloader.dll'
+        loader.write_bytes(reference.read_bytes())
+        engine.run('uninstall', self.game)
+        with patch.object(fixtures.runtime(), 'system_vulkan_loader', return_value=reference):
+            for _ in range(2):
+                engine.run('install', self.game)
+                self.assert_active()
+                state = json.loads(next(engine.cache.glob('*.json')).read_bytes())
+                self.assertEqual(set(state['files']), {'dlssg/fixture.ini'})
+                self.assertEqual(state['directories'], [])
+            engine.run('uninstall', self.game)
+        self.assertEqual(self.ini.read_bytes(), self.original)
+        self.assertEqual(set(directory.iterdir()), {loader, bridge, log})
+        self.assertEqual(loader.read_bytes(), reference.read_bytes())
+        self.assertFalse(any(bridge.iterdir()))
+        self.assertEqual(log.read_bytes(), b'log')
+        self.assertEqual(sr.read_bytes(), b'preserve SR')
+
+    def test_empty_bridge_is_portable_but_nonempty_or_linked_bridge_is_refused(self):
+        engine = self.synthetic_engine()
+        bridge = self.game / 'custom/Apex Neural Rendering/dlssg/bridge'
+        bridge.mkdir(parents=True)
+        engine.run('install', self.game)
+        engine.run('uninstall', self.game)
+        foreign = bridge / 'user.dll'
+        foreign.write_bytes(b'foreign')
+        with self.assertRaisesRegex(fixtures.runtime().Refusal, 'bridge'):
+            engine.run('install', self.game)
+        self.assertEqual(foreign.read_bytes(), b'foreign')
+        foreign.unlink()
+        bridge.rmdir()
+        target = self.base / 'empty'
+        target.mkdir()
+        directory_link(target, bridge)
+        with self.assertRaises(fixtures.runtime().Refusal):
+            engine.run('install', self.game)
+        self.assertEqual(self.ini.read_bytes(), self.original)
+        self.assertFalse(any(target.iterdir()))
+
+    def test_loader_name_never_authorizes_unknown_bytes_or_links(self):
+        engine = self.synthetic_engine()
+        loader = self.log_residue().parent / 'anr-vkloader.dll'
+        reference = self.home / 'vulkan-1.dll'
+        reference.write_bytes(b'original')
+        loader.write_bytes(b'impostor')
+        mod = fixtures.runtime()
+        for system in (reference, None, self.home / 'missing'):
+            with self.subTest(system=system), patch.object(mod, 'system_vulkan_loader', return_value=system):
+                with self.assertRaisesRegex(mod.Refusal, 'cannot verify'):
+                    engine.run('install', self.game)
+                self.assertEqual(loader.read_bytes(), b'impostor')
+        loader.unlink()
+        with patch.object(mod, 'system_vulkan_loader', return_value=reference):
+            os.link(reference, loader)
+            with self.assertRaises(mod.Refusal):
+                engine.run('install', self.game)
+            loader.unlink()
+            if os.name == 'nt':
+                directory_link(self.home, loader)
+            else:
+                loader.symlink_to(reference)
+            with self.assertRaises(mod.Refusal):
+                engine.run('install', self.game)
+        self.assertEqual(reference.read_bytes(), b'original')
+        self.assertFalse(self.fetches)
+        self.assertEqual(self.ini.read_bytes(), self.original)
+
+    def test_loader_rechecked_after_acquisition_and_on_replay(self):
+        mod = fixtures.runtime()
+        loader = self.log_residue().parent / 'anr-vkloader.dll'
+        reference = self.home / 'vulkan-1.dll'
+        reference.write_bytes(b'original')
+        engine = self.synthetic_engine()
+        payload = engine.payload
+
+        def race():
+            loader.write_bytes(b'impostor')
+            return payload()
+
+        with patch.object(mod, 'system_vulkan_loader', return_value=reference):
+            loader.write_bytes(reference.read_bytes())
+            with patch.object(engine, 'payload', race), self.assertRaisesRegex(mod.Refusal, 'cannot verify'):
+                engine.run('install', self.game)
+            self.assertFalse(list(engine.cache.glob('*.pending.json')))
+            loader.write_bytes(reference.read_bytes())
+            with patch.object(engine, 'replay', side_effect=RuntimeError('interrupt')), self.assertRaises(RuntimeError):
+                engine.run('install', self.game)
+            loader.write_bytes(b'impostor')
+            with self.assertRaisesRegex(mod.Refusal, 'cannot verify'):
+                engine.run('install', self.game)
+            self.assertFalse((loader.parent / 'fixture.ini').exists())
+            self.assertEqual(self.ini.read_bytes(), self.original)
+            loader.write_bytes(reference.read_bytes())
+            engine.run('install', self.game)
+            loader.write_bytes(b'impostor')
+            with self.assertRaisesRegex(mod.Refusal, 'cannot verify'):
+                engine.run('install', self.game)
+            engine.run('uninstall', self.game)
+        self.assertEqual(self.ini.read_bytes(), self.original)
+        self.assertEqual(loader.read_bytes(), b'impostor')
+
     def test_log_exception_rejects_foreign_files_and_links(self):
         log = self.log_residue()
         engine = self.synthetic_engine()

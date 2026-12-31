@@ -99,10 +99,22 @@ Install verifies and places only the **45** files in
 `nr_fg.ini`, `vulkan_requirements.ini` and `nvngx_dlssg.dll`. The game's own DLL
 is untouched. The official addon also contains SR/RR. This recipe skips those
 files, leaves shared `dlss/` content alone and does not change the upscaler,
-FSR Agility SDK or dynamic resolution. A pre-existing unowned `dlssg/` directory
-blocks installation unless it contains only regular, single-link provider
-logs named `nr_fg-YYYYMMDD-HHMMSS.log`. Those logs remain unowned and
-survive Uninstall. No upstream installer runs.
+FSR Agility SDK or dynamic resolution. No upstream installer runs.
+
+After Uninstall, ANR's native bridge can leave runtime files beside the
+provider. A pre-existing unowned `dlssg/` must contain only one or more
+of these items for Install to proceed.
+
+- Regular, single-link logs named `nr_fg-YYYYMMDD-HHMMSS.log`.
+- An empty `bridge/` directory.
+- On Windows, a regular, single-link `anr-vkloader.dll` byte-identical to
+  `vulkan-1.dll` in the directory returned by `GetSystemDirectoryW`.
+
+These items stay unowned and survive Uninstall. Links and unexpected entries
+block installation. A mismatched or unverifiable DLL also blocks installation,
+including on Linux where the helper has no trusted Windows system copy.
+With the game closed, inspect and move any unverified leftovers out of
+`dlssg/` before retrying. Keep any unrelated files backed up.
 
 Only these settings are written, without quotes or inline comments:
 

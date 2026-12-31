@@ -229,8 +229,33 @@ def safe_path(root, relative=''):
     return current
 
 
-def check_provider_slot(dest, name):
-    """Uninstall can leave ANR's own logs. Never adopt a foreign FG installation."""
+def system_vulkan_loader():
+    """Use the Windows system directory, never PATH, the game or a Wine prefix."""
+    if os.name != 'nt':
+        return None
+    import ctypes
+    directory = ctypes.create_unicode_buffer(32768)
+    length = ctypes.WinDLL('kernel32').GetSystemDirectoryW(directory, len(directory))
+    if 0 < length < len(directory):
+        return Path(directory.value) / 'vulkan-1.dll'
+    return None
+
+
+def verify_vulkan_copy(path, size):
+    # ANR's native bridge copies vulkan-1.dll beside the provider. Compare
+    # bounded bytes without ever loading either DLL or taking ownership.
+    reference = system_vulkan_loader()
+    if (reference is not None and not linked(reference) and reference.is_file()
+            and 0 < size == reference.stat().st_size <= 16 * 1024 * 1024):
+        with reference.open('rb') as system, path.open('rb') as candidate:
+            data = system.read(size + 1)
+            if len(data) == size and candidate.read(size + 1) == data:
+                return
+    raise Refusal('foreign addon directory: cannot verify anr-vkloader.dll against system vulkan-1.dll')
+
+
+def check_provider_slot(dest, name, owned=None):
+    """Allow only known ANR runtime residue alongside journaled payloads."""
     if not dest.exists():
         return
     if name != PROVIDER or not dest.is_dir():
@@ -240,14 +265,24 @@ def check_provider_slot(dest, name):
         return  # The unified provider can already contain independent SR/RR.
     if not directory.is_dir():
         raise Refusal('foreign addon directory')
+    payload = {(member.split('/')[1], member.count('/') > 1)
+               for member in owned or () if member.startswith('dlssg/')}
     count = 0
     for path in directory.iterdir():
         info = path.lstat()
-        if (not re.fullmatch(r'nr_fg-[0-9]{8}-[0-9]{6}\.log', path.name)
-                or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or linked(path)):
+        is_dir = stat.S_ISDIR(info.st_mode)
+        if linked(path) or (not is_dir and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1)):
             raise Refusal('foreign addon directory: unexpected file or link in dlssg')
         count += 1
-    if not count:
+        if path.name == 'anr-vkloader.dll' and not is_dir:
+            verify_vulkan_copy(path, info.st_size)
+        elif path.name == 'bridge':
+            if not is_dir or any(path.iterdir()):
+                raise Refusal('foreign addon directory: expected an empty bridge directory')
+        elif (path.name, is_dir) not in payload and (is_dir or not re.fullmatch(
+                r'nr_fg-[0-9]{8}-[0-9]{6}\.log', path.name)):
+            raise Refusal('foreign addon directory: unexpected file or directory in dlssg')
+    if not count and owned is None:
         raise Refusal('foreign addon directory')
 
 
@@ -638,6 +673,9 @@ class Engine:
         if previous is not None and any(path not in seen and prior_files.get(path) != expected
                                         for path, expected in allowed.items()):
             raise Refusal('pending update dropped file ownership')
+        if action == 'install' and name == PROVIDER:
+            # A pending transaction may outlive the original residue checks.
+            check_provider_slot(dest, name, plan['context']['files'])
         # Preflight every operation before changing anything. Never blindly replay.
         for index, (operation, path, current, after) in enumerate(operations):
             path = safe_path(root, operation['path'])
@@ -716,6 +754,8 @@ class Engine:
             if not state or migrating:
                 dest = safe_path(library_root(root, ini), 'custom/' + name)
                 check_provider_slot(dest, name)
+            elif action == 'install' and name == PROVIDER:
+                check_provider_slot(dest, name, state['files'])
             operations = []
             previous = copy.deepcopy(state)
             def change(path, after, mode=0o644):
@@ -747,8 +787,8 @@ class Engine:
                 if migrating:
                     state = None
                 payload = self.payload()
-                if state is None:
-                    check_provider_slot(safe_path(root, dest.relative_to(root)), name)
+                if state is None or name == PROVIDER:
+                    check_provider_slot(safe_path(root, dest.relative_to(root)), name, state and state['files'])
                 files = dict(state['files']) if state else {}
                 for member, content in payload.items():
                     path = safe_path(dest, member)
