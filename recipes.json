@@ -2910,6 +2910,7 @@
     "id": "decky-launch-options",
     "name": "Decky Launch Options",
     "environments": [
+      "linux",
       "decky"
     ],
     "launchOptions": [

@@ -138,10 +138,9 @@ test('maintained recipes declare unique stable IDs and explicit host support', a
     for (const id of ['anr-framegen', 'dlor-optiscaler', 'reframework']) {
         assert.deepEqual(targets.get(id), ['windows', 'linux', 'decky'], id)
     }
-    for (const id of ['optiscaler', 'lossless-scaling', 'mangohud', 'proton', 'wine', 'non-steam']) {
+    for (const id of ['optiscaler', 'lossless-scaling', 'mangohud', 'proton', 'wine', 'non-steam', 'decky-launch-options']) {
         assert.deepEqual(targets.get(id), ['linux', 'decky'], id)
     }
-    assert.deepEqual(targets.get('decky-launch-options'), ['decky'])
 })
 
 test('recipe merge lists preserve IDs, delimiters, and build-time placeholders alongside legacy recipes', (t) => {

@@ -11,7 +11,7 @@ const variants = [
 const recipe = {
     id: 'decky-launch-options',
     name: 'Decky Launch Options',
-    environments: ['decky'],
+    environments: ['linux', 'decky'],
     launchOptions: variants.map((variant): LaunchOption => ({
         id: `decky-launch-options-auto-update-${variant.id}`,
         group: '',

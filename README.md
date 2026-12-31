@@ -63,10 +63,101 @@ pnpm recipes:build
 Run `pnpm test:store` for isolated generator checks, including fork metadata,
 legacy recipe compatibility, branch handling, and reproducible output.
 
+Here's what the generated recipes look like:
+
+The following excerpt shows the OptiScaler action dropdown, two of its
+upscaler choices, and the complete Lossless Scaling recipe.
+
+```json
+[
+  {
+    "id": "optiscaler",
+    "name": "OptiScaler",
+    "environments": [
+      "linux",
+      "decky"
+    ],
+    "launchOptions": [
+      {
+        "id": "optiscaler",
+        "group": "",
+        "name": "OptiScaler",
+        "on": "",
+        "off": "",
+        "enableGlobally": false,
+        "valueId": "optiscaler",
+        "valueName": "None",
+        "fallbackValue": true
+      },
+      {
+        "id": "optiscaler-install",
+        "group": "",
+        "name": "OptiScaler",
+        "on": "~/fgmod/fgmod %command%",
+        "off": "",
+        "enableGlobally": false,
+        "valueId": "optiscaler",
+        "valueName": "Install"
+      },
+      {
+        "id": "optiscaler-uninstall",
+        "group": "",
+        "name": "OptiScaler",
+        "on": "~/fgmod/fgmod-uninstaller.sh %command%",
+        "off": "",
+        "enableGlobally": false,
+        "valueId": "optiscaler",
+        "valueName": "Uninstall"
+      },
+      {
+        "id": "optiscaler-upscaler-dx11-ffx-12",
+        "group": "OptiScaler",
+        "name": "OptiScaler Upscaler (Dx11)",
+        "on": "OptiScaler_Upscalers_Dx11Upscaler=\"fsr31_12\"",
+        "off": "",
+        "enableGlobally": false,
+        "valueId": "optiscaler-upscaler-dx11",
+        "valueName": "FidelityFX / FSR4"
+      },
+      {
+        "id": "optiscaler-upscaler-dx12-ffx",
+        "group": "OptiScaler",
+        "name": "OptiScaler Upscaler (Dx12)",
+        "on": "OptiScaler_Upscalers_Dx12Upscaler=\"fsr31\"",
+        "off": "",
+        "enableGlobally": false,
+        "valueId": "optiscaler-upscaler-dx12",
+        "valueName": "FidelityFX / FSR4"
+      }
+    ]
+  },
+  {
+    "id": "lossless-scaling",
+    "name": "Lossless Scaling",
+    "environments": [
+      "linux",
+      "decky"
+    ],
+    "launchOptions": [
+      {
+        "id": "lossless-scaling",
+        "name": "Lossless Scaling",
+        "on": "~/lsfg %command%",
+        "off": "",
+        "enableGlobally": false
+      }
+    ]
+  }
+]
+```
+
+Where the collection is an array of recipes containing an array of launch options.
+
 ## Supported recipe environments
 
 Add an optional `environments` array alongside each recipe's `id`, `name` and
-`launchOptions`. This example lists all three current hosts.
+`launchOptions`. This example supports Windows and Linux in both the desktop
+app and the Decky plugin.
 
 ```json
 [
@@ -87,22 +178,25 @@ Add an optional `environments` array alongside each recipe's `id`, `name` and
 ]
 ```
 
-| Host ID | Where the recipe appears |
-| --- | --- |
-| `windows` | Windows desktop |
-| `linux` | Linux desktop |
-| `decky` | Decky plugin on SteamOS |
+Desktop checks for its operating system (`windows` or `linux`). The Decky
+plugin requires both the operating system and `decky`. A Steam Deck can run
+either OS. If the plugin cannot identify the OS, it shows only legacy recipes
+that omit the field. Filtering leaves saved launch options and local profiles intact.
 
-List each supported host explicitly. For example, use `["linux", "decky"]`
-for both Linux desktop and Decky. The hosts match independently, even on the
-same device. Omit the field for legacy compatibility on every host. An empty
-array hides the recipe everywhere. Filtering the catalog leaves saved launch
-options and local profiles intact.
+| `environments` | Desktop | Decky |
+| --- | --- | --- |
+| Omitted (legacy) | All | All |
+| `["linux"]` | Linux | None |
+| `["windows", "linux"]` | Windows and Linux | None |
+| `["linux", "decky"]` | Linux | Linux |
+| `["windows", "decky"]` | Windows | Windows |
+| `["windows", "linux", "decky"]` | Windows and Linux | Windows and Linux |
+| `["decky"]` or `[]` | None | None |
 
 Use lowercase letters and digits with optional single hyphens between words.
 Clients match IDs exactly and ignore unknown valid IDs, so a future host can
 appear alongside a supported one. A malformed field such as `"decky"` or
-`["decky", null]` excludes only that recipe when reading a catalog. The build
+`["linux", "decky", null]` excludes only that recipe when reading a catalog. The build
 reports invalid declarations in source before replacing the generated files.
 Keep the full array in `recipes.json` so all hosts can use the same catalog.
 
