@@ -15,7 +15,7 @@ const actions = [
 const valueId = 'optiscaler-framegen-mfg-unlocker'
 const launchOptions: LaunchOption[] = actions.map((action): LaunchOption => ({
     id: `${valueId}-${action.id}`,
-    group: 'OptiScaler',
+    group: 'DLOR OptiScaler',
     name: 'OptiScaler FrameGen MFG Unlocker',
     on: action.command,
     off: '',

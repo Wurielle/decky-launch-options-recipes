@@ -14,7 +14,7 @@ describe the supported routes and features that require a separate fork.
    Refresh both recipes so their install actions can detect each other's records.
 2. Select **DLOR OptiScaler → Install** for the game. Keep ASI loading enabled.
    Import the separate **MFG Unlocker** recipe and select **Install/Update** in
-   the **OptiScaler** group. Launch normally. The core and optional Nightly
+   the **DLOR OptiScaler** group. Launch normally. The core and optional Nightly
    Upgrade run before the plugin. Repeat launches check the installed file.
 3. For XeMFG in a compatible DirectX 12 game, select a working FrameGen input
    and **XeFG** output in **DLOR OptiScaler**. Enable frame generation as

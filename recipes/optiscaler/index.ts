@@ -357,9 +357,10 @@ const booleanValues = [
 ] as const
 
 // Counts exclude the original frame; documented multipliers remain capability-dependent.
-const mfgOptions: LaunchOption[] = ([['xefg', 'XeFG'], ['dlssg', 'DLSSG']] as const).flatMap(([engine, section]) => {
+const mfgOptions = (version: OptiScalerVersion): LaunchOption[] => ([['xefg', 'XeFG'], ['dlssg', 'DLSSG']] as const).flatMap(([engine, section]) => {
     const prefix = `optiscaler-framegen-${engine}`
-    const counts = Array.from({length: 5}, (_, index) => ({
+    // Only the DLOR nightly supports the MFG Unlocker add-on.
+    const counts = Array.from({length: version === '10' ? 5 : 3}, (_, index) => ({
         id: `${index + 1}`, name: `${index + 2}×`, value: index + 1,
     }))
     return [
@@ -531,7 +532,7 @@ export const createOptiScalerOptions = (version: OptiScalerVersion): LaunchOptio
             {id: '3', name: 'INT8 Lite', value: 3},
         ],
     ) : []),
-    ...mfgOptions.filter(option => version === '10' || option.valueId === 'optiscaler-framegen-xefg-mfg-multiplier'),
+    ...mfgOptions(version).filter(option => version === '10' || option.valueId === 'optiscaler-framegen-xefg-mfg-multiplier'),
     ...(version === '10' ? dynamicMfgOptions : []),
     ...(version === '10' ? optiScalerDropdown(
         'optiscaler-framegen-xefg-dynamic-mfg-target-rounding',

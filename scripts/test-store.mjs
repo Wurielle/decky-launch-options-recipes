@@ -140,6 +140,7 @@ test('maintained recipes declare unique stable IDs and explicit host support', a
     assert.deepEqual(mfg.map(o => o.valueName), ['None', 'Install/Update', 'Uninstall'])
     for (const [index, action] of ['none', 'install', 'uninstall'].entries()) {
         const option = mfg[index]
+        assert.equal(option.group, 'DLOR OptiScaler')
         assert.equal(option.id, `${base}-${action}`)
         assert.equal(option.valueId, base)
         assert.equal(option.on, index ? `~/.dlor/run mfg-unlocker ${action} ${revision} -- %command%` : '')

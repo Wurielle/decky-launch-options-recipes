@@ -16,7 +16,7 @@ DLOR Install prepares the pinned installation; the priority `-1` Nightly helper 
 
 - FrameGen inputs are Auto, No FG, DLSSG via Streamline, FSR 3.1 FG, OptiFG, FSR 3.0 FG and Nukem FG. Outputs are Auto, No FG, FSR FG, XeFG and Nukem FG. Native v0.9 treats the `nukems` input as a coupled Nukem input/output route; it is not an alias for v10's independent `nvngxfg` input and `dlssg` output.
 - FidelityFX routes emit `fsr31` / `fsr31_12`, which v0.9 understands. Native DX11 `fsr31` remains distinct from DX11on12 `fsr31_12`. Existing choice IDs and labels are retained while correcting their commands.
-- FSR4 quality presets and the shared XeFG multiplier selector are available. The selector also emits 5× and 6× requests, but v0.9 has no MFG Unlocker support. Use DLOR v10 for the add-on. The stable recipe omits v10-only FSR4 GPU/model, XeFG dynamic MFG and DLSSG MFG controls.
+- FSR4 quality presets and the ordinary XeFG 2×–4× multiplier are available. v10-only FSR4 GPU/model, XeFG dynamic MFG and DLSSG MFG controls are absent, not silently mapped onto differently defined older settings.
 - VSync emits shell-safe `VSync_OverrideVsync` / `VSync_ForceVsync` assignments. The legacy updater normalizes `[V-Sync]` only for this unprefixed section/key form; its `OptiScaler_VSync_*` branch does not apply those settings.
 
 ## DLOR v10 nightly selectors
