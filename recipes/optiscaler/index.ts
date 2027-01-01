@@ -357,9 +357,9 @@ const booleanValues = [
 ] as const
 
 // Counts exclude the original frame; documented multipliers remain capability-dependent.
-const mfgOptions: LaunchOption[] = ([['xefg', 'XeFG', 3], ['dlssg', 'DLSSG', 5]] as const).flatMap(([engine, section, maximum]) => {
+const mfgOptions: LaunchOption[] = ([['xefg', 'XeFG'], ['dlssg', 'DLSSG']] as const).flatMap(([engine, section]) => {
     const prefix = `optiscaler-framegen-${engine}`
-    const counts = Array.from({length: maximum}, (_, index) => ({
+    const counts = Array.from({length: 5}, (_, index) => ({
         id: `${index + 1}`, name: `${index + 2}×`, value: index + 1,
     }))
     return [

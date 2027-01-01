@@ -135,7 +135,20 @@ test('maintained recipes declare unique stable IDs and explicit host support', a
     assert.ok(ids.length > 0)
     assert.equal(new Set(ids).size, ids.length)
     const targets = new Map(recipes.map(recipe => [recipe.id, recipe.environments]))
-    for (const id of ['anr-framegen', 'dlor-optiscaler', 'reframework']) {
+    const mfg = recipes.find(recipe => recipe.id === 'mfg-unlocker').launchOptions
+    const base = 'optiscaler-framegen-mfg-unlocker'
+    assert.deepEqual(mfg.map(o => o.valueName), ['None', 'Install/Update', 'Uninstall'])
+    for (const [index, action] of ['none', 'install', 'uninstall'].entries()) {
+        const option = mfg[index]
+        assert.equal(option.id, `${base}-${action}`)
+        assert.equal(option.valueId, base)
+        assert.equal(option.on, index ? `~/.dlor/run mfg-unlocker ${action} ${revision} -- %command%` : '')
+        assert.equal(option.off, '')
+        assert.equal(option.enableGlobally, false)
+        assert.equal(Boolean(option.fallbackValue), !index)
+    }
+    assert.ok(mfg[1].priority < -2 && mfg[2].priority > 0)
+    for (const id of ['anr-framegen', 'dlor-optiscaler', 'mfg-unlocker', 'reframework']) {
         assert.deepEqual(targets.get(id), ['windows', 'linux', 'decky'], id)
     }
     for (const id of ['optiscaler', 'lossless-scaling', 'mangohud', 'proton', 'wine', 'non-steam', 'decky-launch-options']) {

@@ -79,6 +79,7 @@ jobs:
         run: |
           python3 -I -B -m unittest discover -s recipes/optiscaler/tests -p test_settings.py -v
           python3 -I -B -m unittest discover -s recipes/optiscaler/tests -p test_versions.py -v
+          python3 -I -B -m unittest discover -s recipes/mfg-unlocker/tests -v
 
       - name: Test DLO auto updater offline
         run: |

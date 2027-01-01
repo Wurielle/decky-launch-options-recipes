@@ -21,7 +21,7 @@ class SettingsTests(unittest.TestCase):
         environment = dict(os.environ, RECIPE_REPOSITORY_OWNER="Wurielle",
                            RECIPE_REPOSITORY_NAME="decky-launch-options-recipes",
                            RECIPE_COMMIT_SHA="0" * 40)
-        subprocess.run(["pnpm", "exec", "tsc", "-p", "tsconfig.recipes.json"],
+        subprocess.run(["pnpm.cmd" if os.name == "nt" else "pnpm", "exec", "tsc", "-p", "tsconfig.recipes.json"],
                        cwd=ROOT, env=environment, capture_output=True, text=True, check=True)
         module = (ROOT / ".generated/recipes-build/recipes/optiscaler/index.js").as_uri()
         result = subprocess.run(["node", "--input-type=module", "-e",
@@ -30,7 +30,7 @@ class SettingsTests(unittest.TestCase):
                                  "const {default: installer} = await import(new URL('../dlor-optiscaler/index.js', process.argv[1])); "
                                  "const {default: anr} = await import(new URL('../anr-framegen/index.js', process.argv[1])); "
                                  "console.log(JSON.stringify([recipe, installer, anr]));", module],
-                                cwd=ROOT, env=environment, capture_output=True, text=True, check=True)
+                                cwd=ROOT, env=environment, capture_output=True, encoding="utf-8", check=True)
         recipes = json.loads(result.stdout)
         cls.options = recipes[0]["launchOptions"]
         cls.installer_options = recipes[1]["launchOptions"]
@@ -90,7 +90,7 @@ class SettingsTests(unittest.TestCase):
                          {"auto", "true"})
 
     def test_mfg_controls_use_documented_counts_and_current_dynamic_keys(self):
-        for engine, section, maximum in (("xefg", "XeFG", 3), ("dlssg", "DLSSG", 5)):
+        for engine, section, maximum in (("xefg", "XeFG", 5), ("dlssg", "DLSSG", 5)):
             with self.subTest(engine=engine):
                 count_values = {str(count) for count in range(1, maximum + 1)}
                 group = "optiscaler-framegen-" + engine
@@ -98,7 +98,8 @@ class SettingsTests(unittest.TestCase):
                                  {"auto"} | count_values)
                 for count in range(1, maximum + 1):
                     option = next(o for o in self.options if o["id"] == group + "-mfg-multiplier-" + str(count))
-                    self.assertIn(str(count + 1) + "×", option["valueName"])
+                    self.assertEqual(option["valueName"], str(count + 1) + "×")
+                    self.assertEqual(option["on"], f'OptiScaler_{section}_InterpolationCount="{count}"')
                 targets = self.values(group + "-dynamic-mfg-target-fps", "OptiScaler_" + section + "_FramerateTargetDMFG")
                 self.assertIn("auto", targets)
                 self.assertTrue(all(float(v) >= (10 if engine == "xefg" else 0) for v in targets if v != "auto"))

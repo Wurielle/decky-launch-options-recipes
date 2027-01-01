@@ -296,6 +296,7 @@ repository root; shared runner, generator, and plugin suites remain under `scrip
 
 ```sh
 python3 -I -B -m unittest discover -s recipes/decky-launch-options/tests -v
+python3 -I -B -m unittest discover -s recipes/mfg-unlocker/tests -v
 python3 -I -B -m unittest discover -s recipes/non-steam/tests -v
 python3 -I -B -m unittest discover -s recipes/optiscaler/tests -v
 python3 -I -B -m unittest discover -s recipes/reframework/tests -v

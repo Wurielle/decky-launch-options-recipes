@@ -16,7 +16,7 @@ DLOR Install prepares the pinned installation; the priority `-1` Nightly helper 
 
 - FrameGen inputs are Auto, No FG, DLSSG via Streamline, FSR 3.1 FG, OptiFG, FSR 3.0 FG and Nukem FG. Outputs are Auto, No FG, FSR FG, XeFG and Nukem FG. Native v0.9 treats the `nukems` input as a coupled Nukem input/output route; it is not an alias for v10's independent `nvngxfg` input and `dlssg` output.
 - FidelityFX routes emit `fsr31` / `fsr31_12`, which v0.9 understands. Native DX11 `fsr31` remains distinct from DX11on12 `fsr31_12`. Existing choice IDs and labels are retained while correcting their commands.
-- FSR4 quality presets and the ordinary XeFG 2×–4× multiplier are available. v10-only FSR4 GPU/model, XeFG dynamic MFG and DLSSG MFG controls are absent, not silently mapped onto differently defined older settings.
+- FSR4 quality presets and the shared XeFG multiplier selector are available. The selector also emits 5× and 6× requests, but v0.9 has no MFG Unlocker support. Use DLOR v10 for the add-on. The stable recipe omits v10-only FSR4 GPU/model, XeFG dynamic MFG and DLSSG MFG controls.
 - VSync emits shell-safe `VSync_OverrideVsync` / `VSync_ForceVsync` assignments. The legacy updater normalizes `[V-Sync]` only for this unprefixed section/key form; its `OptiScaler_VSync_*` branch does not apply those settings.
 
 ## DLOR v10 nightly selectors
@@ -32,7 +32,7 @@ DLOR Install prepares the pinned installation; the priority `-1` Nightly helper 
 
 The multiplier includes the original frame: **2× writes 1**, **3× writes 2**, and so on. Output count Auto defaults to one interpolated frame/2×; it does not mean “follow the game's multiplier.” Runtime library/GPU capabilities can lower the available maximum.
 
-- **XeFG:** 2×–4× output multiplier.
+- **XeFG** offers 2×–6× output. The 5× and 6× choices set `OptiScaler_XeFG_InterpolationCount` to 4 and 5. See [MFG Unlocker](../mfg-unlocker/README.md) for per-game setup and runtime limits on higher counts.
 - **XeFG Dynamic MFG:** enable/disable, target FPS, target rounding, and use target as FPS limit. The output multiplier becomes the dynamic maximum. Targets are at least 10 FPS; Auto follows the framerate cap or a value just below display refresh. Target-as-cap applies above 2×. Requires the relevant XeFG APIs and is inactive while following the game's count.
 - **DLSSG:** 2×–6× output multiplier, forced Dynamic MFG for OptiScaler output, and target FPS. A target of zero uses display refresh.
 - **Warning:** explicit `[DLSSG] ForceDMFG=true` also forces FG enabled, even if `[FrameGen] Enabled=false`. Select Off/Auto for that control as well when turning FG off.
