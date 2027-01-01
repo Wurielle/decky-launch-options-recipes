@@ -4,11 +4,11 @@ import { remoteScript } from '../shared/remote-script.js'
 const install = remoteScript('mfg-unlocker', 'install')
 const uninstall = remoteScript('mfg-unlocker', 'uninstall')
 
-// Inspect the final configuration after core (0), nightly (-1) and ANR (-2).
+// Inspect the final configuration after core (0) and nightly (-1).
 // Remove the plugin before the core can remove its configuration.
 const actions = [
-    {id: 'none', name: 'None', command: '', priority: -3},
-    {id: 'install', name: 'Install/Update', command: install, priority: -3},
+    {id: 'none', name: 'None', command: '', priority: -2},
+    {id: 'install', name: 'Install/Update', command: install, priority: -2},
     {id: 'uninstall', name: 'Uninstall', command: uninstall, priority: 1},
 ] as const
 

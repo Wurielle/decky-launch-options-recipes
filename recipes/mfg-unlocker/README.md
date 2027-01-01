@@ -10,8 +10,7 @@ describe the supported routes and features that require a separate fork.
 ## Setup
 
 1. Close the game. Remove other copies of MFG Unlocker, including renamed proxy
-   DLLs. If you use ANR, select its **Uninstall** action and launch once first.
-   Refresh both recipes so their install actions can detect each other's records.
+   DLLs. Other frame generation plugins may conflict at runtime.
 2. Select **DLOR OptiScaler → Install** for the game. Keep ASI loading enabled.
    Import the separate **MFG Unlocker** recipe and select **Install/Update** in
    the **DLOR OptiScaler** group. Launch normally. The core and optional Nightly
@@ -53,8 +52,8 @@ Auto uses `plugins` under `[Libraries] OptiDllPath`, normally
 `OptiScaler/plugins`. Run core Install first to apply environment overrides and
 prepare the directory. Explicitly disabled ASI loading stops installation.
 Auto requires nightly-20261221 or newer. Uninstall before changing paths.
-Links, ambiguous paths, foreign destinations and active ANR records block
-installation. Duplicate checks cover known names and byte-identical copies
+Links, ambiguous paths and foreign destinations block installation.
+Duplicate checks cover known names and byte-identical copies
 of the pinned plugin in the game root, proxy, support and plugin directories.
 Older renamed DLLs elsewhere can escape detection.
 

@@ -6,8 +6,7 @@ A self-contained OptiScaler installer recipe. No OptiScaler, driver, SDK, or plu
 
 The separate [MFG Unlocker recipe](../mfg-unlocker/README.md) adds an ASI plugin
 to a managed installation. Choose **Install/Update** for that game and use the
-existing XeFG multiplier control for 5× or 6× on supported systems. Uninstall
-ANR before switching to MFG Unlocker, and vice versa.
+existing XeFG multiplier control for 5× or 6× on supported systems.
 
 The **OptiScaler FrameGen ANR** dropdown is also available in the **DLOR OptiScaler**
 group with **None / Install / Uninstall** choices. Select **Install** for both DLOR

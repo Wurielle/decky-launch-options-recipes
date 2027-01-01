@@ -178,24 +178,22 @@ class Actions(unittest.TestCase):
             self.apply()
         self.url.assert_not_called()
 
-    def test_disabled_asi_unsafe_paths_and_anr(self):
+    def test_disabled_asi_and_unsafe_paths(self):
         for value in ('[Plugins]\nLoadAsiPlugins=false', '[Plugins]\nPath=../outside',
-                      '[Plugins]\nPath="Mods"', '[FrameGen]\nFGNvngxReplacement=Apex Neural Rendering'):
+                      '[Plugins]\nPath="Mods"'):
             self.ini.write_text(value)
             with self.subTest(value=value), self.assertRaises(ValueError):
                 self.apply()
-        self.ini.write_bytes(b'[Plugins]\nLoadAsiPlugins=true')
-        anr = self.home / '.dlor/cache/anr-framegen' / (self.key + '.json')
-        anr.parent.mkdir(parents=True)
-        anr.write_bytes(b'{}')
-        with self.assertRaisesRegex(ValueError, 'ANR'):
-            self.apply()
         self.url.assert_not_called()
-        anr.unlink()
+
+    def test_existing_framegen_provider_is_left_alone(self):
+        config = b'[Plugins]\nLoadAsiPlugins=true\n[FrameGen]\nFGNvngxReplacement=Custom Provider'
+        self.ini.write_bytes(config)
         self.apply()
-        other = runpy.run_path(str(SCRIPTS.parents[1] / 'anr-framegen/scripts/install.py'))['action']
-        with self.assertRaisesRegex(ValueError, 'Uninstall MFG Unlocker'):
-            other([str(self.game)], None)
+        self.assertEqual(self.plugin.read_bytes(), PLUGIN)
+        self.assertEqual(self.ini.read_bytes(), config)
+        self.remove()
+        self.assertEqual(self.ini.read_bytes(), config)
 
     def test_foreign_named_and_renamed_copies_are_never_adopted(self):
         for candidate in (self.plugin, self.target / 'MFGUNLOCKER.DLL', self.target / 'version.dll',

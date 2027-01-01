@@ -305,9 +305,6 @@ def settings(ini, tag):
     asi = get('plugins', 'LoadAsiPlugins')
     if asi != 'true' and not (asi == 'auto' and tag >= 'nightly-20261221'):
         raise ValueError('Enable LoadAsiPlugins in DLOR OptiScaler first')
-    provider = get('framegen', 'FGNvngxReplacement')
-    if provider.strip('"').startswith(('apex neural rendering', 'anr')):
-        raise ValueError('Remove the ANR provider selection first')
     return get('libraries', 'OptiDllPath'), get('plugins', 'Path')
 
 
@@ -324,7 +321,7 @@ def duplicates(directories, destination, hashes):
                 raise ValueError(f'Another MFG Unlocker copy may be installed: {path}')
 
 
-def destination(home, root, key, core, path, hashes):
+def destination(root, core, path, hashes):
     journal = checked(core, 'state.json')
     if not regular(journal):
         raise ValueError('Install DLOR OptiScaler first')
@@ -342,9 +339,6 @@ def destination(home, root, key, core, path, hashes):
     record = state['files'].get(proxy.relative_to(root).as_posix())
     if not record or 'pending' in record or not regular(proxy) or checksum(proxy) != record['installed']:
         raise ValueError('Expected an unchanged DLOR-owned proxy')
-    for suffix in ('.json', '.pending.json'):
-        if regular(checked(home, f'.dlor/cache/anr-framegen/{key}{suffix}')):
-            raise ValueError('Uninstall ANR before installing MFG Unlocker')
     library, plugins = settings(checked(target, 'OptiScaler.ini'), tag)
     support = configured(root, target, library or 'OptiScaler')
     folder = configured(root, target, plugins) if plugins else checked(support, 'plugins')
@@ -366,9 +360,9 @@ def install(home, root, key, journal, path, hashes):
     if not core.is_dir():
         raise ValueError('Install DLOR OptiScaler first')
     # Share the core's game lock, releasing it during network access. Recheck
-    # ownership, configuration and conflicts before changing the game.
+    # ownership, configuration and duplicate files before changing the game.
     with locked(core):
-        result, current = destination(home, root, key, core, path, hashes)
+        result, current = destination(root, core, path, hashes)
         record = {'version': 1, 'root': str(root), 'path': result.relative_to(root).as_posix(),
                   'release': VERSION, 'installed': DLL_SHA256}
         if current == DLL_SHA256:
@@ -378,7 +372,7 @@ def install(home, root, key, journal, path, hashes):
             return
     plugin = payload(home)
     with locked(core):
-        if destination(home, root, key, core, path, hashes) != (result, current):
+        if destination(root, core, path, hashes) != (result, current):
             raise ValueError('Installation changed during MFG Unlocker acquisition')
         if current is not None:
             publish(journal, json.dumps(dict(record, previous=current)).encode())

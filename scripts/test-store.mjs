@@ -148,7 +148,7 @@ test('maintained recipes declare unique stable IDs and explicit host support', a
         assert.equal(option.enableGlobally, false)
         assert.equal(Boolean(option.fallbackValue), !index)
     }
-    assert.ok(mfg[1].priority < -2 && mfg[2].priority > 0)
+    assert.ok(mfg[1].priority < -1 && mfg[2].priority > 0)
     for (const id of ['anr-framegen', 'dlor-optiscaler', 'mfg-unlocker', 'reframework']) {
         assert.deepEqual(targets.get(id), ['windows', 'linux', 'decky'], id)
     }
