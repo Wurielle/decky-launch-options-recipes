@@ -1,0 +1,16 @@
+{
+    "id": "mfg-unlocker",
+    "name": "MFG Unlocker",
+    "author": "Wurielle",
+    "description": "Installs or updates MFG Unlocker without changing your frame generation settings.",
+    "notes": [
+        "Requires DLOR OptiScaler with ASI loading enabled.",
+        "Do not use in games with anti-cheat protection."
+    ],
+    "launchOptions": [
+        {
+            "recipeId": "mfg-unlocker",
+            "launchOptionId": "optiscaler-framegen-mfg-unlocker-install"
+        }
+    ]
+}
