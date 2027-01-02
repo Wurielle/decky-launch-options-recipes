@@ -4,8 +4,8 @@
     "author": "Wurielle",
     "description": "OptiScaler with XeFG (Upscaler input).",
     "notes": [
-        "Do not use in games with anti-cheat protection.",
-        "Enable upscaling in the game."
+        "Do not use in a Multiplayer game with Anti-Cheat protection",
+        "Requires to enable any upscaling in game"
     ],
     "launchOptions": [
         {

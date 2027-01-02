@@ -4,9 +4,9 @@
     "author": "Wurielle",
     "description": "OptiScaler with XeFG (FSR FG input).",
     "notes": [
-        "Do not use in games with anti-cheat protection.",
-        "Enable upscaling in the game.",
-        "Enable FSR 3.1 Frame Generation in the game. For FSR 3.0, also select FSR 3.0 FG as the input in DLOR OptiScaler."
+        "Do not use in a Multiplayer game with Anti-Cheat protection",
+        "Requires to enable any upscaling in game",
+        "Requires to enable FSR 3.1 or FSR 3.0 Frame Generation in game"
     ],
     "launchOptions": [
         {

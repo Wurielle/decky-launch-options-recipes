@@ -4,9 +4,8 @@
     "author": "Wurielle",
     "description": "OptiScaler with FSR4 + XeMFG (Upscaler input).",
     "notes": [
-        "Do not use in games with anti-cheat protection.",
-        "Enable upscaling in the game.",
-        "Choose the XeFG MFG multiplier in DLOR OptiScaler."
+        "Do not use in a Multiplayer game with Anti-Cheat protection",
+        "Requires to enable any upscaling in game"
     ],
     "launchOptions": [
         {

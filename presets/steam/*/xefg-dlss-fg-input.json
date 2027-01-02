@@ -4,8 +4,9 @@
     "author": "Wurielle",
     "description": "OptiScaler with XeFG (DLSS FG input).",
     "notes": [
-        "Do not use in games with anti-cheat protection.",
-        "Enable DLSS upscaling and DLSS Frame Generation in the game."
+        "Do not use in a Multiplayer game with Anti-Cheat protection",
+        "Requires to enable DLSS Upscaling in game",
+        "Requires to enable DLSS Frame Generation in game"
     ],
     "launchOptions": [
         {
