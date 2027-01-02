@@ -4,8 +4,8 @@
     "author": "Wurielle",
     "description": "Unlock multi frame generation (DLSS MFG, XeMFG).",
     "notes": [
-        "Requires DLOR OptiScaler with ASI loading enabled.",
-        "Do not use in games with anti-cheat protection."
+        "Do not use in games with anti-cheat protection.",
+        "Requires DLOR OptiScaler with ASI loading enabled."
     ],
     "launchOptions": [
         {
