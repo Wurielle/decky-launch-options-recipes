@@ -1,12 +1,13 @@
 {
     "id": "fsr4-xefg-fsr-fg-input",
-    "name": "FSR4 + XeFG (FSR FG input)",
+    "name": "FSR4 + XeMFG (FSR FG input)",
     "author": "Wurielle",
-    "description": "OptiScaler with FSR4 + XeFG (FSR FG input).",
+    "description": "OptiScaler with FSR4 + XeMFG (FSR FG input).",
     "notes": [
-        "Do not use in a Multiplayer game with Anti-Cheat protection",
-        "Requires to enable any upscaling in game",
-        "Requires to enable FSR 3.1 or FSR 3.0 Frame Generation in game"
+        "Do not use in games with anti-cheat protection.",
+        "Enable upscaling in the game.",
+        "Enable FSR 3.1 Frame Generation in the game. For FSR 3.0, also select FSR 3.0 FG as the input in DLOR OptiScaler.",
+        "Choose the XeFG MFG multiplier in DLOR OptiScaler."
     ],
     "launchOptions": [
         {
@@ -44,6 +45,10 @@
         {
             "recipeId": "dlor-optiscaler",
             "launchOptionId": "dlor-optiscaler-framegen-output-xefg"
+        },
+        {
+            "recipeId": "mfg-unlocker",
+            "launchOptionId": "optiscaler-framegen-mfg-unlocker-install"
         }
     ]
 }

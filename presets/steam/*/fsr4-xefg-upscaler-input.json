@@ -1,11 +1,12 @@
 {
     "id": "fsr4-xefg-upscaler-input",
-    "name": "FSR4 + XeFG (Upscaler input)",
+    "name": "FSR4 + XeMFG (Upscaler input)",
     "author": "Wurielle",
-    "description": "OptiScaler with FSR4 + XeFG (Upscaler input).",
+    "description": "OptiScaler with FSR4 + XeMFG (Upscaler input).",
     "notes": [
-        "Do not use in a Multiplayer game with Anti-Cheat protection",
-        "Requires to enable any upscaling in game"
+        "Do not use in games with anti-cheat protection.",
+        "Enable upscaling in the game.",
+        "Choose the XeFG MFG multiplier in DLOR OptiScaler."
     ],
     "launchOptions": [
         {
@@ -43,6 +44,10 @@
         {
             "recipeId": "dlor-optiscaler",
             "launchOptionId": "dlor-optiscaler-framegen-output-xefg"
+        },
+        {
+            "recipeId": "mfg-unlocker",
+            "launchOptionId": "optiscaler-framegen-mfg-unlocker-install"
         }
     ]
 }

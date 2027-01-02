@@ -1,12 +1,12 @@
 {
     "id": "fsr4-xefg-dlss-fg-input",
-    "name": "FSR4 + XeFG (DLSS FG input)",
+    "name": "FSR4 + XeMFG (DLSS FG input)",
     "author": "Wurielle",
-    "description": "OptiScaler with FSR4 + XeFG (DLSS FG input).",
+    "description": "OptiScaler with FSR4 + XeMFG (DLSS FG input).",
     "notes": [
-        "Do not use in a Multiplayer game with Anti-Cheat protection",
-        "Requires to enable DLSS Upscaling in game",
-        "Requires to enable DLSS Frame Generation in game"
+        "Do not use in games with anti-cheat protection.",
+        "Enable DLSS upscaling and DLSS Frame Generation in the game.",
+        "Choose the XeFG MFG multiplier in DLOR OptiScaler."
     ],
     "launchOptions": [
         {
@@ -44,6 +44,10 @@
         {
             "recipeId": "dlor-optiscaler",
             "launchOptionId": "dlor-optiscaler-framegen-output-xefg"
+        },
+        {
+            "recipeId": "mfg-unlocker",
+            "launchOptionId": "optiscaler-framegen-mfg-unlocker-install"
         }
     ]
 }
