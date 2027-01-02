@@ -2,7 +2,7 @@
     "id": "mfg-unlocker",
     "name": "MFG Unlocker",
     "author": "Wurielle",
-    "description": "Installs or updates MFG Unlocker without changing your frame generation settings.",
+    "description": "Unlock multi frame generation (DLSS MFG, XeMFG).",
     "notes": [
         "Requires DLOR OptiScaler with ASI loading enabled.",
         "Do not use in games with anti-cheat protection."
