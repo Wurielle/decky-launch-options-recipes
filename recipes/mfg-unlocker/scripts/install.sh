@@ -330,13 +330,30 @@ def duplicates(directories, destination, hashes):
                 raise ValueError(f'Another MFG Unlocker copy may be installed: {path}')
 
 
-def destination(root, core, path, hashes):
+def package_proxy_hash(home, component):
+    # DLOR deliberately leaves a byte-identical pre-existing proxy unowned.
+    # Its package receipt records the injector hash before the proxy rename.
+    archive = component.get('sha256', '')
+    if not re.fullmatch('[a-f0-9]{64}', archive):
+        raise ValueError('Missing DLOR OptiScaler package digest')
+    receipt = checked(home, f'.dlor/cache/dlor-optiscaler/artifacts/packages/{archive}.json')
+    if not regular(receipt) or receipt.stat().st_size > 4 * 1024 * 1024:
+        raise ValueError('Run DLOR OptiScaler Install to refresh its package receipt')
+    package = json.loads(receipt.read_bytes())
+    matches = [digest for name, digest in package['files'].items()
+               if PurePosixPath(name).name.casefold() == 'optiscaler.dll']
+    if package.get('sha256') != archive or len(matches) != 1 or not re.fullmatch('[a-f0-9]{64}', matches[0]):
+        raise ValueError('Invalid DLOR OptiScaler package receipt')
+    return matches[0]
+
+
+def destination(home, root, core, path, hashes):
     journal = checked(core, 'state.json')
     if not regular(journal):
         raise ValueError('Install DLOR OptiScaler first')
     state = json.loads(journal.read_bytes())
     if (state.get('version') != 1 or state.get('root') != str(root) or 'transaction' in state
-            or state.get('proxy') not in PROXIES or not state.get('components')):
+            or state.get('proxy') not in PROXIES or not state.get('components') or not state.get('files')):
         raise ValueError('Expected a complete DLOR OptiScaler installation')
     component = state['components'][0]
     tag = component['tag']
@@ -345,9 +362,13 @@ def destination(root, core, path, hashes):
         raise ValueError('Update DLOR OptiScaler to nightly-20261122 or later')
     target = checked(root, state['target'])
     proxy = checked(target, state['proxy'] + '.dll')
-    record = state['files'].get(proxy.relative_to(root).as_posix())
-    if not record or 'pending' in record or not regular(proxy) or checksum(proxy) != record['installed']:
-        raise ValueError('Expected an unchanged DLOR-owned proxy')
+    relative = proxy.relative_to(root).as_posix().casefold()
+    records = [record for name, record in state['files'].items() if name.casefold() == relative]
+    if len(records) > 1 or (records and 'pending' in records[0]):
+        raise ValueError('Ambiguous or incomplete DLOR proxy record')
+    expected = records[0]['installed'] if records else package_proxy_hash(home, component)
+    if not regular(proxy) or checksum(proxy) != expected:
+        raise ValueError('Expected an unchanged DLOR OptiScaler proxy')
     library, plugins = settings(checked(target, 'OptiScaler.ini'), tag)
     support = configured(root, target, library or 'OptiScaler')
     folder = configured(root, target, plugins) if plugins else checked(support, 'plugins')
@@ -371,7 +392,7 @@ def install(home, root, key, journal, path, hashes):
     # Share the core's game lock, releasing it during network access. Recheck
     # ownership, configuration and duplicate files before changing the game.
     with locked(core):
-        result, current = destination(root, core, path, hashes)
+        result, current = destination(home, root, core, path, hashes)
         record = {'version': 1, 'root': str(root), 'path': result.relative_to(root).as_posix(),
                   'release': VERSION, 'installed': DLL_SHA256}
         if current == DLL_SHA256:
@@ -381,7 +402,7 @@ def install(home, root, key, journal, path, hashes):
             return
     plugin = payload(home)
     with locked(core):
-        if destination(root, core, path, hashes) != (result, current):
+        if destination(home, root, core, path, hashes) != (result, current):
             raise ValueError('Installation changed during MFG Unlocker acquisition')
         if current is not None:
             publish(journal, json.dumps(dict(record, previous=current)).encode())

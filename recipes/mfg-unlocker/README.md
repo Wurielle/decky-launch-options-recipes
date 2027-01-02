@@ -46,8 +46,13 @@ Installation tests do not establish gameplay or Proton compatibility.
 
 ## Files and recovery
 
-The helper verifies the managed proxy against DLOR's per-game journal. The
-existing `[Plugins] Path` is relative to the proxy directory when relative.
+The helper requires an active DLOR installation and checks the proxy against
+its per-game journal. When the game already had an identical proxy, DLOR leaves
+it unowned. In that case the helper verifies it against the cached package
+receipt for the installed nightly. Run **DLOR OptiScaler → Install** again if
+the receipt is missing. MFG Unlocker never takes ownership of the proxy.
+
+Relative `[Plugins] Path` values resolve from the proxy directory.
 Auto uses `plugins` under `[Libraries] OptiDllPath`, normally
 `OptiScaler/plugins`. Run core Install first to apply environment overrides and
 prepare the directory. Explicitly disabled ASI loading stops installation.

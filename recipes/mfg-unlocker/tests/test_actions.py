@@ -163,6 +163,55 @@ class Actions(unittest.TestCase):
         self.apply()
         self.assertEqual((folder / self.plugin.name).read_bytes(), PLUGIN)
 
+    def borrowed_proxy(self):
+        # A core Install over identical files can own only the changed INI.
+        archive = digest(b'OptiScaler nightly archive')
+        self.state['components'][0]['sha256'] = archive
+        self.state['files'] = {'Bin/OptiScaler.ini': {'installed': digest(self.ini.read_bytes())}}
+        self.core.write_text(json.dumps(self.state))
+        receipt = self.home / '.dlor/cache/dlor-optiscaler/artifacts/packages' / (archive + '.json')
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text(json.dumps({'sha256': archive,
+                                       'files': {'OptiScaler.dll': digest(self.proxy.read_bytes())}}))
+        return receipt
+
+    def test_identical_preexisting_proxy_can_host_plugin_without_becoming_owned(self):
+        receipt = self.borrowed_proxy()
+        originals = {p: p.read_bytes() for p in (self.proxy, self.core, self.ini, receipt)}
+        self.apply()
+        self.assertEqual(self.plugin.read_bytes(), PLUGIN)
+        self.remove()
+        self.assertFalse(self.plugin.exists())
+        for path, data in originals.items():
+            self.assertEqual(path.read_bytes(), data)
+
+    def test_borrowed_proxy_requires_matching_active_journal_and_package(self):
+        receipt = self.borrowed_proxy()
+        package = json.loads(receipt.read_bytes())
+        receipt.unlink()
+        with self.assertRaisesRegex(ValueError, 'receipt'):
+            self.apply()
+        for bad in (dict(package, sha256='0' * 64), dict(package, files={}),
+                    dict(package, files={'OptiScaler.dll': digest(b'other DLL')}),
+                    dict(package, files={**package['files'], 'other/OptiScaler.dll': digest(b'other DLL')})):
+            receipt.write_text(json.dumps(bad))
+            with self.subTest(package=bad), self.assertRaises(ValueError):
+                self.apply()
+        receipt.write_text(json.dumps(package))
+        # An empty journal indicates core uninstall. An explicit proxy record
+        # takes precedence even when the file matches the package.
+        for files in ({}, {'Bin/WINMM.dll': {'installed': digest(b'original')}},
+                      {'Bin/winmm.dll': {'installed': digest(self.proxy.read_bytes()), 'pending': 'new'}}):
+            self.core.write_text(json.dumps(dict(self.state, files=files)))
+            with self.subTest(files=files), self.assertRaises(ValueError):
+                self.apply()
+        self.core.write_text(json.dumps(self.state))
+        self.proxy.write_bytes(b'changed after core install')
+        with self.assertRaisesRegex(ValueError, 'proxy'):
+            self.apply()
+        self.url.assert_not_called()
+        self.assertFalse(self.plugin.exists())
+
     def test_unmanaged_incomplete_old_or_modified_core(self):
         self.core.unlink()
         with self.assertRaises(ValueError):
