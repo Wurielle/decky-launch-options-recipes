@@ -2,10 +2,10 @@
     "id": "steam-deck",
     "name": "Steam Deck",
     "author": "Wurielle",
-    "description": "OptiScaler with FSR4 (Balanced) + XeFG (x2).",
+    "description": "OptiScaler with FSR4 (Balanced) + XeMFG (DLSS FG input).",
     "notes": [
-        "Requires to enable DLSS Upscaling in game",
-        "Requires to enable DLSS Frame Generation in game"
+        "Enable DLSS upscaling and DLSS Frame Generation in the game.",
+        "Choose the XeFG MFG multiplier in DLOR OptiScaler."
     ],
     "launchOptions": [
         {
@@ -47,6 +47,10 @@
         {
             "recipeId": "dlor-optiscaler",
             "launchOptionId": "dlor-optiscaler-framegen-output-xefg"
+        },
+        {
+            "recipeId": "mfg-unlocker",
+            "launchOptionId": "optiscaler-framegen-mfg-unlocker-install"
         }
     ]
 }
