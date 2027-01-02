@@ -51,6 +51,9 @@ The preset references the following controls from `dlor-optiscaler`:
 - FrameGen input: DLSSG via Streamline (`dlssg`).
 - FrameGen output: XeFG (`xefg`).
 
+The preset also selects **Install/Update** from `mfg-unlocker` to enable XeMFG
+with XeFG output. Choose the multiplier in **DLOR OptiScaler**.
+
 The AMD SDK source supplies the files; the three upscaler selections configure
 the requested API paths. This preset does not select a GPU/model override,
 force an API, or install ANR. Native Vulkan FidelityFX (`ffx`) is a different

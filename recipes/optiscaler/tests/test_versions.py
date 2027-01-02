@@ -33,14 +33,14 @@ class VersionTests(unittest.TestCase):
     def setUpClass(cls):
         env = dict(os.environ, RECIPE_REPOSITORY_OWNER="Wurielle",
                    RECIPE_REPOSITORY_NAME="decky-launch-options-recipes", RECIPE_COMMIT_SHA="0" * 40)
-        subprocess.run(["pnpm", "exec", "tsc", "-p", "tsconfig.recipes.json"],
+        subprocess.run(["pnpm.cmd" if os.name == "nt" else "pnpm", "exec", "tsc", "-p", "tsconfig.recipes.json"],
                        cwd=ROOT, env=env, capture_output=True, text=True, check=True)
         module = (ROOT / ".generated/recipes-build/recipes/optiscaler/index.js").as_uri()
         result = subprocess.run(["node", "--input-type=module", "-e",
                                  "const {default: stable} = await import(process.argv[1]); "
                                  "const {default: nightly} = await import(new URL('../dlor-optiscaler/index.js', process.argv[1])); "
                                  "console.log(JSON.stringify([stable, nightly]));", module],
-                                cwd=ROOT, env=env, capture_output=True, text=True, check=True)
+                                cwd=ROOT, env=env, capture_output=True, encoding="utf-8", check=True)
         cls.stable, cls.nightly = [r["launchOptions"] for r in json.loads(result.stdout)]
         cls.updater = load_module("version_config", ROOT / "recipes/dlor-optiscaler/scripts/update_optiscaler_config.py")
         cls.legacy = load_module("legacy_config", FIXTURES / "legacy_config.py")
@@ -85,6 +85,17 @@ class VersionTests(unittest.TestCase):
                     self.assertIn("fsr31_12", values)
         self.assertEqual(self.values("OptiScaler_XeFG_InterpolationCount"), {"auto", "1", "2", "3"})
         self.assertEqual(self.values("OptiScaler_FSR_Fsr4Preset"), {"auto", "0", "1", "2", "3", "4", "5"})
+
+    def test_higher_xefg_multipliers_are_exclusive_to_dlor(self):
+        for prefix, options, expected in (
+            ("", self.stable, ["None", "Auto", "2×", "3×", "4×"]),
+            ("dlor-", self.nightly, ["None", "Auto", "2×", "3×", "4×", "5×", "6×"]),
+        ):
+            dropdown = prefix + "optiscaler-framegen-xefg-mfg-multiplier"
+            choices = [o for o in options if o.get("valueId") == dropdown]
+            self.assertEqual([o["valueName"] for o in choices], expected)
+            if prefix:
+                self.assertEqual({o["group"] for o in choices}, {"DLOR OptiScaler"})
 
     def test_stable_vsync_reaches_legacy_updater(self):
         original = (FIXTURES / "stable-0.9.5.ini").read_bytes()

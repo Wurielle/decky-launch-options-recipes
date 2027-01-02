@@ -32,7 +32,7 @@ DLOR Install prepares the pinned installation; the priority `-1` Nightly helper 
 
 The multiplier includes the original frame: **2× writes 1**, **3× writes 2**, and so on. Output count Auto defaults to one interpolated frame/2×; it does not mean “follow the game's multiplier.” Runtime library/GPU capabilities can lower the available maximum.
 
-- **XeFG:** 2×–4× output multiplier.
+- **XeFG** offers 2×–6× output. The 5× and 6× choices set `OptiScaler_XeFG_InterpolationCount` to 4 and 5. See [MFG Unlocker](../mfg-unlocker/README.md) for per-game setup and runtime limits on higher counts.
 - **XeFG Dynamic MFG:** enable/disable, target FPS, target rounding, and use target as FPS limit. The output multiplier becomes the dynamic maximum. Targets are at least 10 FPS; Auto follows the framerate cap or a value just below display refresh. Target-as-cap applies above 2×. Requires the relevant XeFG APIs and is inactive while following the game's count.
 - **DLSSG:** 2×–6× output multiplier, forced Dynamic MFG for OptiScaler output, and target FPS. A target of zero uses display refresh.
 - **Warning:** explicit `[DLSSG] ForceDMFG=true` also forces FG enabled, even if `[FrameGen] Enabled=false`. Select Off/Auto for that control as well when turning FG off.

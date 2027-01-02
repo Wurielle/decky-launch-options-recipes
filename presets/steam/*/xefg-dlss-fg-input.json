@@ -1,0 +1,33 @@
+{
+    "id": "xefg-dlss-fg-input",
+    "name": "XeFG (DLSS FG input)",
+    "author": "Wurielle",
+    "description": "OptiScaler with XeFG (DLSS FG input).",
+    "notes": [
+        "Do not use in a Multiplayer game with Anti-Cheat protection",
+        "Requires to enable DLSS Upscaling in game",
+        "Requires to enable DLSS Frame Generation in game"
+    ],
+    "launchOptions": [
+        {
+            "recipeId": "dlor-optiscaler",
+            "launchOptionId": "dlor-optiscaler-install"
+        },
+        {
+            "recipeId": "dlor-optiscaler",
+            "launchOptionId": "dlor-optiscaler-vsync-on"
+        },
+        {
+            "recipeId": "dlor-optiscaler",
+            "launchOptionId": "dlor-optiscaler-framegen"
+        },
+        {
+            "recipeId": "dlor-optiscaler",
+            "launchOptionId": "dlor-optiscaler-framegen-input-dlssg"
+        },
+        {
+            "recipeId": "dlor-optiscaler",
+            "launchOptionId": "dlor-optiscaler-framegen-output-xefg"
+        }
+    ]
+}
